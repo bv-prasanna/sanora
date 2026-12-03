@@ -195,7 +195,18 @@ const propertyOfferingCreateSchema = z.object({
 }).superRefine((value, ctx) => {
   if ((value.latitude === undefined) !== (value.longitude === undefined)) ctx.addIssue({ code: "custom", message: "Latitude and longitude must be supplied together.", path: ["latitude"] });
 });
-const propertyOfferingUpdateSchema = propertyOfferingCreateSchema.partial().omit({ code: true }).superRefine((value, ctx) => {
+const propertyOfferingUpdateSchema = z.object({
+  name: z.string().trim().min(3).max(160).optional(),
+  category: z.nativeEnum(PropertyCategory).optional(),
+  description: z.string().trim().max(2000).optional(),
+  address: z.string().trim().max(300).optional(),
+  locality: z.string().trim().max(120).optional(),
+  city: z.string().trim().min(2).max(120).optional(),
+  state: z.string().trim().min(2).max(120).optional(),
+  country: z.string().trim().min(2).max(120).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional()
+}).superRefine((value, ctx) => {
   if ((value.latitude === undefined) !== (value.longitude === undefined)) ctx.addIssue({ code: "custom", message: "Latitude and longitude must be supplied together.", path: ["latitude"] });
 });
 const propertyUnitCreateSchema = z.object({

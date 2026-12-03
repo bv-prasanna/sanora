@@ -104,6 +104,8 @@ model User {
   receivedInvitations CustomerInvitation[] @relation("InvitationUser")
   sentInvitations CustomerInvitation[] @relation("InvitationInviter")
   sentCommunications CommunicationLog[] @relation("CommunicationActor")
+  createdScopeChanges ScopeChangeRequest[] @relation("ScopeChangeCreator")
+  reviewedScopeChanges ScopeChangeRequest[] @relation("ScopeChangeReviewer")
 }
 
 model Project {
@@ -132,6 +134,7 @@ model Project {
   tasks ProjectTask[]
   notifications Notification[]
   inspections ProjectInspection[]
+  scopeChanges ScopeChangeRequest[]
   @@index([customerId, status])
 }
 
@@ -706,4 +709,42 @@ model CommunicationLog {
   @@index([createdAt])
   @@index([actorId, createdAt])
   @@index([recipient, createdAt])
+}
+
+
+enum ScopeChangeStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ScopeChangeCustomerDecision {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+model ScopeChangeRequest {
+  id                    String                     @id @default(uuid())
+  projectId             String
+  title                 String
+  description           String
+  reason                String
+  estimatedCostImpact   Decimal?                   @db.Decimal(14, 2)
+  estimatedDaysImpact   Int?
+  status                ScopeChangeStatus          @default(SUBMITTED)
+  customerDecision      ScopeChangeCustomerDecision @default(PENDING)
+  customerDecisionAt    DateTime?
+  reviewNotes           String?
+  reviewedById          String?
+  reviewedAt            DateTime?
+  createdById           String
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+  project               Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy             User                       @relation("ScopeChangeCreator", fields: [createdById], references: [id])
+  reviewedBy            User?                      @relation("ScopeChangeReviewer", fields: [reviewedById], references: [id])
+  @@index([projectId, status, createdAt])
+  @@index([projectId, customerDecision, createdAt])
 }

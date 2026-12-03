@@ -1,25 +1,24 @@
 const menu = document.querySelector(".menu-toggle");
-if (menu) {
+const mobileNav = document.getElementById("mobileNavigation");
+if (menu && mobileNav) {
+  const closeMobileNav = () => {
+    mobileNav.hidden = true;
+    menu.setAttribute("aria-expanded", "false");
+    menu.setAttribute("aria-label", "Open menu");
+  };
   menu.addEventListener("click", () => {
-    let nav = document.querySelector(".mobile-nav");
-    if (nav) {
-      nav.remove();
-      menu.setAttribute("aria-expanded", "false");
-      menu.setAttribute("aria-label", "Open menu");
+    const expanded = menu.getAttribute("aria-expanded") === "true";
+    if (expanded) {
+      closeMobileNav();
       return;
     }
-    nav = document.createElement("nav");
-    nav.className = "mobile-nav";
-    nav.id = "mobileNavigation";
+    if (!mobileNav.childElementCount) {
+      mobileNav.innerHTML = '<a href="#approach">Our approach</a><a href="#services">Services</a><a href="#work">Selected work</a><a href="#process">How it works</a><a href="#contact">Contact</a>';
+      mobileNav.querySelectorAll("a").forEach(link => link.addEventListener("click", closeMobileNav));
+    }
+    mobileNav.hidden = false;
     menu.setAttribute("aria-expanded", "true");
     menu.setAttribute("aria-label", "Close menu");
-    nav.innerHTML = '<a href="#approach">Our approach</a><a href="#services">Services</a><a href="#work">Selected work</a><a href="#process">How it works</a><a href="#contact">Contact</a>';
-    document.querySelector(".site-header").after(nav);
-    nav.querySelectorAll("a").forEach(link => link.addEventListener("click", () => {
-      nav.remove();
-      menu.setAttribute("aria-expanded", "false");
-      menu.setAttribute("aria-label", "Open menu");
-    }));
   });
 }
 document.getElementById("year").textContent = new Date().getFullYear();

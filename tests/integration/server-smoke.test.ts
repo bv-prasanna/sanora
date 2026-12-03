@@ -41,6 +41,32 @@ test("API health, security headers and unauthenticated route guards respond with
     });
     assert.equal(invalidSession.status, 401);
     assert.equal((await invalidSession.json()).error.code, "SESSION_INVALID");
+
+    // These routes are declared later in server.ts. They must remain reachable
+    // before the terminal 404 handler and must execute their own auth guards.
+    const lateRegisteredRoute = await fetch(baseUrl + "/api/projects/00000000-0000-4000-8000-000000000001/documents");
+    assert.equal(lateRegisteredRoute.status, 401);
+    assert.equal((await lateRegisteredRoute.json()).error.code, "AUTH_REQUIRED");
+
+    const invalidEnquiry = await fetch(baseUrl + "/api/public/enquiries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "A", phone: "123", interest: "" })
+    });
+    assert.equal(invalidEnquiry.status, 400);
+    assert.equal((await invalidEnquiry.json()).error.code, "VALIDATION_ERROR");
+
+    const spamTrap = await fetch(baseUrl + "/api/public/enquiries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Spam Bot", phone: "1234567890", interest: "Construction", companyWebsite: "https://spam.invalid" })
+    });
+    assert.equal(spamTrap.status, 201);
+    assert.match((await spamTrap.json()).message, /enquiry has been received/i);
+
+    const unknownRoute = await fetch(baseUrl + "/api/this-route-does-not-exist");
+    assert.equal(unknownRoute.status, 404);
+    assert.equal((await unknownRoute.json()).error.code, "ROUTE_NOT_FOUND");
   } finally {
     if (previous.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous.nodeEnv;
     if (previous.jwtSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previous.jwtSecret;

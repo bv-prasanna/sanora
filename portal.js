@@ -884,6 +884,66 @@
           const unitStatus = document.createElement("small");
           unitStatus.textContent = titleCase(unit.status);
           item.append(details, price, unitStatus);
+          if (adminRole && property.status === "PUBLISHED") {
+            const nextStatuses = {
+              AVAILABLE: ["RESERVED", "BLOCKED", "WITHDRAWN"],
+              RESERVED: ["AVAILABLE", "BOOKED", "BLOCKED"],
+              BOOKED: ["AVAILABLE", "SOLD"],
+              BLOCKED: ["AVAILABLE", "WITHDRAWN"],
+              SOLD: [],
+              WITHDRAWN: []
+            };
+            const allowed = nextStatuses[unit.status] || [];
+            if (allowed.length) {
+              const statusForm = document.createElement("form");
+              statusForm.className = "property-unit-status-form";
+              const statusLabel = document.createElement("label");
+              statusLabel.htmlFor = "property-unit-status-" + unit.id;
+              statusLabel.textContent = "New status";
+              const statusSelect = document.createElement("select");
+              statusSelect.id = statusLabel.htmlFor;
+              statusSelect.name = "status";
+              allowed.forEach(nextStatus => {
+                const option = document.createElement("option");
+                option.value = nextStatus;
+                option.textContent = titleCase(nextStatus);
+                statusSelect.append(option);
+              });
+              const reasonLabel = document.createElement("label");
+              reasonLabel.htmlFor = "property-unit-reason-" + unit.id;
+              reasonLabel.textContent = "Reason";
+              const reasonInput = document.createElement("input");
+              reasonInput.id = reasonLabel.htmlFor;
+              reasonInput.name = "reason";
+              reasonInput.required = true;
+              reasonInput.minLength = 3;
+              reasonInput.maxLength = 500;
+              reasonInput.placeholder = "Enter the reason for this status change";
+              const updateButton = document.createElement("button");
+              updateButton.type = "submit";
+              updateButton.textContent = "Update status";
+              statusForm.append(statusLabel, statusSelect, reasonLabel, reasonInput, updateButton);
+              statusForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const values = new FormData(statusForm);
+                updateButton.disabled = true;
+                updateButton.textContent = "Updating…";
+                try {
+                  const result = await api("/property-units/" + encodeURIComponent(unit.id) + "/status", {
+                    method: "POST",
+                    body: JSON.stringify({ status: values.get("status"), reason: values.get("reason") })
+                  });
+                  message("#propertyMessage", result.message || "Property unit status updated.", "info");
+                  await loadProperties();
+                } catch (error) {
+                  message("#propertyMessage", error.message, "error");
+                  updateButton.disabled = false;
+                  updateButton.textContent = "Update status";
+                }
+              });
+              item.append(statusForm);
+            }
+          }
           unitList.append(item);
         });
         card.append(unitList);

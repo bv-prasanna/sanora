@@ -101,8 +101,8 @@ function serviceWorkerHarness() {
   };
   const self: any = {
     location: { origin: "https://sanora.test" },
-    clients: { claim: async () => undefined },
-    skipWaiting: async () => undefined,
+    clients: { claim: async () => { clientsClaimed = true; } },
+    skipWaiting: async () => { skipWaitingCalled = true; },
     addEventListener(name: string, handler: (event: any) => void) { listeners.set(name, handler); }
   };
   runInNewContext(source("service-worker.js"), { self, caches, fetch: fetcher, URL });
@@ -115,6 +115,9 @@ test("service worker install pre-caches the static shell and activates immediate
   h.listeners.get("install")?.({ waitUntil(promise: Promise<any>) { completed = promise; } });
   await completed;
   assert.ok(completed);
+  assert.ok(h.precachedAssets.includes("/portal.html"));
+  assert.ok(h.precachedAssets.includes("/portal.js"));
+  assert.equal(h.skipWaitingCalled, true);
 });
 
 test("service worker activation removes old Sanora caches but leaves unrelated caches alone", async () => {
@@ -123,6 +126,7 @@ test("service worker activation removes old Sanora caches but leaves unrelated c
   h.listeners.get("activate")?.({ waitUntil(promise: Promise<any>) { completed = promise; } });
   await completed;
   assert.deepEqual(h.cacheDeletes, ["sanora-shell-v1"]);
+  assert.equal(h.clientsClaimed, true);
 });
 
 test("service worker never intercepts writes, API requests, signed documents or external origins", async () => {

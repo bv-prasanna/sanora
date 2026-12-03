@@ -97,7 +97,8 @@ test("database-backed API covers login, project access and scope-change consent/
     const customerRegister = await request("/api/projects/" + projectId + "/scope-changes", {
       headers: { Authorization: "Bearer " + customerSession.token }
     });
-    assert.equal(customerRegister.status, 200);
+    const customerRegisterBody = await customerRegister.text();
+    assert.equal(customerRegister.status, 200, customerRegisterBody);
     const customerScopeData = await customerRegister.json() as { scopeChanges: Array<Record<string, unknown>> };
     assert.equal(customerScopeData.scopeChanges[0]?.reviewNotes, undefined);
     assert.equal(customerScopeData.scopeChanges[0]?.reviewedById, undefined);

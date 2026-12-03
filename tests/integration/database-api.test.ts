@@ -20,6 +20,7 @@ test("database-backed API covers login, project access and scope-change consent/
   let financeMakerId = "";
   let financeCheckerId = "";
   let salesId = "";
+  let siteEngineerId = "";
   let otherCustomerId = "";
   let otherProjectId = "";
   let projectId = "";
@@ -53,6 +54,10 @@ test("database-backed API covers login, project access and scope-change consent/
       data: { name: "Integration Other Customer", email: "integration-other-customer-" + suffix + "@sanora.test", passwordHash, role: UserRole.CUSTOMER, active: true }
     });
     otherCustomerId = otherCustomer.id;
+    const siteEngineer = await prisma.user.create({
+      data: { name: "Integration Site Engineer", email: "integration-site-engineer-" + suffix + "@sanora.test", passwordHash, role: UserRole.SITE_ENGINEER, active: true }
+    });
+    siteEngineerId = siteEngineer.id;
 
     const { app } = await import("../../dist/src/server.js");
     server = app.listen(0);
@@ -97,6 +102,12 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(salesLogin.status, 200);
     const salesSession = await salesLogin.json() as { token: string };
     assert.ok(salesSession.token);
+    const siteEngineerLogin = await request("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email: siteEngineer.email, password })
+    });
+    assert.equal(siteEngineerLogin.status, 200);
+    const siteEngineerSession = await siteEngineerLogin.json() as { token: string };
+    assert.ok(siteEngineerSession.token);
 
     const createdProject = await request("/api/projects", {
       method: "POST",
@@ -113,7 +124,7 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(otherProjectResponse.status, 201);
     otherProjectId = (await otherProjectResponse.json() as { project: { id: string } }).project.id;
-    await prisma.projectMember.create({ data: { projectId, userId: salesId, access: "UPDATE" } });
+    await prisma.projectMember.createMany({ data: [{ projectId, userId: salesId, access: "UPDATE" }, { projectId, userId: siteEngineerId, access: "UPDATE" }] });
 
     const customerProjects = await request("/api/projects", {
       headers: { Authorization: "Bearer " + customerSession.token }
@@ -574,13 +585,102 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(storageNotConfigured.status, 503);
     assert.equal((await storageNotConfigured.json() as { error: { code: string } }).error.code, "DOCUMENT_STORAGE_NOT_CONFIGURED");
 
+    const customerSiteUpdate = await request("/api/projects/" + projectId + "/updates", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ category: "SITE_PROGRESS", title: "Customer site update", description: "Customer cannot create staff site updates." })
+    });
+    assert.equal(customerSiteUpdate.status, 403);
+
+    const invalidGpsUpdate = await request("/api/projects/" + projectId + "/updates", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + siteEngineerSession.token },
+      body: JSON.stringify({ category: "SITE_PROGRESS", title: "Incomplete GPS", description: "Latitude without longitude.", latitude: 12.9 })
+    });
+    assert.equal(invalidGpsUpdate.status, 400);
+    assert.equal((await invalidGpsUpdate.json() as { error: { code: string } }).error.code, "VALIDATION_ERROR");
+
+    const invalidCoordinateUpdate = await request("/api/projects/" + projectId + "/updates", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + siteEngineerSession.token },
+      body: JSON.stringify({ category: "SITE_PROGRESS", title: "Out of range GPS", description: "Coordinate outside valid latitude range.", latitude: 95, longitude: 77.5 })
+    });
+    assert.equal(invalidCoordinateUpdate.status, 400);
+
+    const siteEngineerPublishAttempt = await request("/api/projects/" + projectId + "/updates", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + siteEngineerSession.token },
+      body: JSON.stringify({
+        category: "SITE_PROGRESS", title: "Premature customer publication",
+        description: "Site engineer cannot publish directly to customer.",
+        latitude: 12.9716, longitude: 77.5946, customerVisible: true
+      })
+    });
+    assert.equal(siteEngineerPublishAttempt.status, 403);
+    assert.equal((await siteEngineerPublishAttempt.json() as { error: { code: string } }).error.code, "UPDATE_VISIBILITY_REQUIRES_MANAGER");
+
+    const privateSiteUpdate = await request("/api/projects/" + projectId + "/updates", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + siteEngineerSession.token },
+      body: JSON.stringify({
+        category: "SITE_PROGRESS", title: "Integration site progress",
+        description: "Site work recorded with paired GPS coordinates.",
+        latitude: 12.9716, longitude: 77.5946, customerVisible: false
+      })
+    });
+    assert.equal(privateSiteUpdate.status, 201);
+    const createdSiteUpdate = await privateSiteUpdate.json() as { update: { id: string; customerVisible: boolean; latitude: string | number; longitude: string | number } };
+    assert.equal(createdSiteUpdate.update.customerVisible, false);
+    assert.equal(Number(createdSiteUpdate.update.latitude), 12.9716);
+    assert.equal(Number(createdSiteUpdate.update.longitude), 77.5946);
+
+    const customerSiteUpdatesBeforePublish = await request("/api/projects/" + projectId + "/updates", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerSiteUpdatesBeforePublish.status, 200);
+    assert.equal((await customerSiteUpdatesBeforePublish.json() as { updates: unknown[] }).updates.length, 0);
+
+    const publishSiteUpdate = await request("/api/project-updates/" + createdSiteUpdate.update.id + "/customer-visibility", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ customerVisible: true })
+    });
+    assert.equal(publishSiteUpdate.status, 200);
+    assert.equal((await publishSiteUpdate.json() as { update: { customerVisible: boolean } }).update.customerVisible, true);
+
+    const customerSiteUpdatesAfterPublish = await request("/api/projects/" + projectId + "/updates", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerSiteUpdatesAfterPublish.status, 200);
+    const visibleSiteUpdates = await customerSiteUpdatesAfterPublish.json() as { updates: Array<{ id: string; latitude: string | number; longitude: string | number }> };
+    assert.equal(visibleSiteUpdates.updates.length, 1);
+    assert.equal(visibleSiteUpdates.updates[0]?.id, createdSiteUpdate.update.id);
+
+    const customerPublishAttempt = await request("/api/project-updates/" + createdSiteUpdate.update.id + "/customer-visibility", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ customerVisible: false })
+    });
+    assert.equal(customerPublishAttempt.status, 403);
+
+    const linkedSitePhoto = await request("/api/projects/" + projectId + "/documents/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        fileName: "site-progress.jpg", contentType: "image/jpeg", sizeBytes: 2048,
+        category: "SITE_PHOTO", projectUpdateId: createdSiteUpdate.update.id, customerVisible: true
+      })
+    });
+    assert.equal(linkedSitePhoto.status, 503);
+    assert.equal((await linkedSitePhoto.json() as { error: { code: string } }).error.code, "DOCUMENT_STORAGE_NOT_CONFIGURED");
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });
     assert.equal(auditCount, 3);
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
-    const userIds = [staffId, customerId, financeMakerId, financeCheckerId, salesId, otherCustomerId].filter(Boolean);
+    const userIds = [staffId, customerId, financeMakerId, financeCheckerId, salesId, siteEngineerId, otherCustomerId].filter(Boolean);
     if (userIds.length) {
       await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
       await prisma.notification.deleteMany({ where: { recipientId: { in: userIds } } });
@@ -593,6 +693,7 @@ test("database-backed API covers login, project access and scope-change consent/
     if (financeMakerId) await prisma.user.deleteMany({ where: { id: financeMakerId } });
     if (financeCheckerId) await prisma.user.deleteMany({ where: { id: financeCheckerId } });
     if (salesId) await prisma.user.deleteMany({ where: { id: salesId } });
+    if (siteEngineerId) await prisma.user.deleteMany({ where: { id: siteEngineerId } });
     if (otherCustomerId) await prisma.user.deleteMany({ where: { id: otherCustomerId } });
     await prisma.$disconnect();
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;

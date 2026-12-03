@@ -73,7 +73,9 @@ test("every portal input, select and textarea has an accessible name", async () 
     }
     const hasAriaName = /\baria-label=|\baria-labelledby=/.test(attrs);
     const hasLabel = new RegExp('<label[^>]*for="' + id + '"').test(html);
-    if (!hasAriaName && !hasLabel) failures.push(id + " has no associated label or ARIA name");
+    const beforeControl = html.slice(0, match.index);
+    const hasWrappingLabel = beforeControl.lastIndexOf("<label") > beforeControl.lastIndexOf("</label>");
+    if (!hasAriaName && !hasLabel && !hasWrappingLabel) failures.push(id + " has no associated label or ARIA name");
   }
   assert.deepEqual(failures, [], "all portal form controls must be labelled");
 });

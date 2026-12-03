@@ -257,13 +257,13 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(expenseLedger.status, 200);
     const expenseLedgerData = await expenseLedger.json() as {
       entries: Array<{ status: string; type: string; amount: string | number }>;
-      summary: { fundsReceived: string | number; actualExpenses: string | number; availableBalance: string | number };
+      summary: { fundsReceived: string | number; actualExpenses: string | number; availableFunds: string | number };
     };
     assert.equal(expenseLedgerData.entries.length, 2);
     assert.equal(expenseLedgerData.entries.filter(entry => entry.status === "POSTED").length, 2);
     assert.equal(Number(expenseLedgerData.summary.fundsReceived), 5000);
     assert.equal(Number(expenseLedgerData.summary.actualExpenses), 1250);
-    assert.equal(Number(expenseLedgerData.summary.availableBalance), 3750);
+    assert.equal(Number(expenseLedgerData.summary.availableFunds), 3750);
 
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }

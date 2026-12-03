@@ -1083,7 +1083,6 @@
       if (isLump) { frequency.value = "ONCE"; count.value = "1"; }
       else {
         if (frequency.value === "ONCE") frequency.value = "MONTHLY";
-        if (count.value === "1") count.value = "12";
       }
       frequency.disabled = isLump;
       count.disabled = isLump;
@@ -1777,7 +1776,10 @@
       addSchemeLine();
       button.textContent = "Save scheme draft";
       await loadPropertySchemes();
-    } catch (error) { message("#propertySchemeMessage", error.message, "error"); }
+    } catch (error) {
+      message("#propertySchemeMessage", error.message, "error");
+      button.textContent = editId ? "Update scheme draft" : "Save scheme draft";
+    }
     finally { button.disabled = false; }
   });
   addSchemeLine();

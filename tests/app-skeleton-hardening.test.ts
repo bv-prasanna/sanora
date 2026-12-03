@@ -70,6 +70,7 @@ test("pricing rule selection filters invalid candidates and ranks specificity, p
   assert.equal(selectRule(rules, context, { at }).id, "product-a");
   assert.equal(selectRule([{ id: "a", tenantId: "t1", scope: "tenant" }, { id: "b", tenantId: "t1", scope: "section", targetId: "s1" }], context, { at }).id, "b");
   assert.equal(selectRule([], context, { at }), null);
+  assert.equal(selectRule([{ id: "boundary", tenantId: "t1", scope: "product", targetId: "p1", validFrom: at.toISOString(), validTo: at.toISOString(), minQuantity: 3 }], context, { at }).id, "boundary");
 });
 
 test("minor-unit rounding validates values and detects unsafe amounts", () => {
@@ -94,6 +95,7 @@ test("quotes support fixed and percentage rules, discounts and valid tax combina
   assert.equal(adjusted.unitMinor, 1100);
   const igst = calculateQuote({ tenantId: "t1", unitPriceMinor: 1000, taxes: [{ tenantId: "t1", component: "IGST", rateBps: 1800 }] });
   assert.equal(igst.taxMinor, 180);
+  assert.equal(calculateQuote({ tenantId: "t1", unitPriceMinor: 1000, priceRule: { tenantId: "t1", type: "adjustment_bps", bps: -10000 } }).unitMinor, 0);
 });
 
 test("quotes reject invalid amounts, rules, tenants and tax combinations", () => {
@@ -114,6 +116,10 @@ test("quotes reject invalid amounts, rules, tenants and tax combinations", () =>
   assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: 100, taxes: [{ tenantId: "t1", component: "UNKNOWN", rateBps: 900 }] }), /Invalid tax component/);
   assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: 100, taxes: [{ tenantId: "t1", component: "CGST", rateBps: 900 }, { tenantId: "t1", component: "CGST", rateBps: 900 }] }), /Invalid tax component/);
   assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: 100, taxes: [{ tenantId: "t1", component: "IGST", rateBps: 900 }, { tenantId: "t1", component: "SGST", rateBps: 900 }] }), /Conflicting tax components/);
+  assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: 100, taxes: [{ tenantId: "t1", component: "IGST", rateBps: 900 }, { tenantId: "t1", component: "CGST", rateBps: 900 }] }), /Conflicting tax components/);
+  assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: 100, taxes: [null] }), /Invalid tax component/);
+  assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: 100, taxes: [{ tenantId: "t1", component: "CGST", rateBps: 100001 }] }), /Invalid money or rate/);
+  assert.throws(() => calculateQuote({ tenantId: "t1", unitPriceMinor: Number.MAX_SAFE_INTEGER - 1, taxes: [{ tenantId: "t1", component: "CESS", rateBps: 1 }] }), /Amount too large/);
 });
 
 test("simple authorization denies malformed requests and requires an explicit grant", () => {
@@ -134,6 +140,8 @@ test("generic workflows validate definitions, authorisation and transitions", ()
   assert.throws(() => transition(workflow, "NEW", "DONE", { actorId: "", allowed: true }), /not authorized/);
   assert.throws(() => transition(workflow, "NEW", "DONE", { actorId: "u1", allowed: false }), /not authorized/);
   assert.throws(() => transition(workflow, "NEW", "UNKNOWN", { actorId: "u1", allowed: true }), /Invalid status transition/);
+  assert.throws(() => createWorkflow({ initial: "NEW", transitions: null }), /Workflow definition required/);
+  assert.throws(() => transition(undefined, "NEW", "DONE", { actorId: "u1", allowed: true }), /Invalid status transition/);
   const result = transition(workflow, "NEW", "DONE", { actorId: "u1", reason: " approved ", allowed: true });
   assert.equal(result.reason, "approved");
   assert.equal(result.actorId, "u1");
@@ -145,4 +153,6 @@ test("BOQ estimate validation rejects invalid quantities, rates and unsafe total
   assert.throws(() => estimateProjectTotal([{ quantity: 1, unitRate: -1 }]), /Invalid BOQ quantity or rate/);
   assert.throws(() => estimateProjectTotal([{ quantity: 1e20, unitRate: 10 }]), /Invalid BOQ quantity or rate/);
   assert.throws(() => estimateProjectTotal([{ quantity: 1e10, unitRate: 1e9 }]), /BOQ line exceeds safe range|BOQ total exceeds safe range/);
+  assert.deepEqual(estimateProjectTotal([]), { totalPaise: 0, totalRupees: "0.00", currency: "INR" });
+  assert.throws(() => estimateProjectTotal([{ quantity: 1e7, unitRate: 4.6e6 }, { quantity: 1e7, unitRate: 4.6e6 }]), /BOQ total exceeds safe range/);
 });

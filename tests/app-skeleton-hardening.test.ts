@@ -144,5 +144,5 @@ test("BOQ estimate validation rejects invalid quantities, rates and unsafe total
   assert.throws(() => estimateProjectTotal([{ quantity: 0, unitRate: 10 }]), /Invalid BOQ quantity or rate/);
   assert.throws(() => estimateProjectTotal([{ quantity: 1, unitRate: -1 }]), /Invalid BOQ quantity or rate/);
   assert.throws(() => estimateProjectTotal([{ quantity: 1e20, unitRate: 10 }]), /Invalid BOQ quantity or rate/);
-  assert.throws(() => estimateProjectTotal([{ quantity: 1, unitRate: Number.MAX_SAFE_INTEGER }]), /BOQ line exceeds safe range|BOQ total exceeds safe range/);
+  assert.throws(() => estimateProjectTotal([{ quantity: 1e10, unitRate: 1e9 }]), /BOQ line exceeds safe range|BOQ total exceeds safe range/);
 });

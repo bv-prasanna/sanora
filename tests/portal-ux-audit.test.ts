@@ -31,7 +31,8 @@ test("all portal data-entry forms have a connected accessible status region", as
     scopeChangeForm: "scopeChangeMessage",
     documentUploadForm: "documentUploadMessage",
     propertyCreateForm: "propertyMessage",
-    propertyUnitForm: "propertyUnitMessage"
+    propertyUnitForm: "propertyUnitMessage",
+    propertySchemeCreateForm: "propertySchemeMessage"
   };
   for (const [formId, messageId] of Object.entries(formFeedback)) {
     assert.match(html, new RegExp('<form[^>]*id="' + formId + '"'), formId + " exists");

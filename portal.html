@@ -38,6 +38,7 @@
       <a class="brand" href="index.html"><span class="brand-mark">S<span>•</span></span><span>SANORA<small>SPACES</small></span></a>
       <div class="nav-caption">PROJECT WORKSPACE</div>
       <a class="nav-link active" href="#overview">Overview</a>
+      <a class="nav-link" href="#propertyInventory">Property inventory</a>
       <a class="nav-link" href="#account">Project account</a>
       <a class="nav-link" href="#procurement">Materials & procurement</a>
       <a class="nav-link" href="#labour">Labour records</a>
@@ -118,6 +119,38 @@
       <section class="welcome" id="overview">
         <div><span class="eyebrow">PROJECT OVERVIEW</span><h1 id="projectName">Your project,<br><em>clearly tracked.</em></h1><p id="projectDescription">Live project information from Sanora Spaces.</p></div>
         <div class="project-picker"><label for="projectSelect">SELECT PROJECT</label><select id="projectSelect"><option>Loading projects…</option></select></div>
+      </section>
+      <section id="propertyInventory" class="panel property-inventory">
+        <div class="panel-head"><div><span class="eyebrow">PROPERTY CATALOGUE</span><h3>Property inventory</h3></div><span id="propertyCount" class="live-label">LIVE INVENTORY</span></div>
+        <p class="panel-note">Browse published property offerings and available units. Draft listings require review and approval before customers can see them. This catalogue does not collect scheme payments or booking deposits.</p>
+        <form id="propertyCreateForm" class="property-form" hidden>
+          <h4>Create property offering</h4>
+          <div><label for="propertyCode">Property code</label><input id="propertyCode" name="code" required maxlength="40" placeholder="BLR-LAYOUT-001"></div>
+          <div><label for="propertyName">Offering name</label><input id="propertyName" name="name" required minlength="3" maxlength="160" placeholder="Residential layout"></div>
+          <div><label for="propertyCategory">Category</label><select id="propertyCategory" name="category" required><option value="VILLA">Villa</option><option value="PLOT">Plot / site</option><option value="FLAT">Flat / apartment</option><option value="AGRICULTURAL_LAND">Agricultural land</option><option value="LAYOUT">Layout</option><option value="INDEPENDENT_HOUSE">Independent house</option><option value="COMMERCIAL">Commercial</option><option value="LAND_PARCEL">Land parcel</option><option value="OTHER">Other</option></select></div>
+          <div><label for="propertyCity">City</label><input id="propertyCity" name="city" required maxlength="120" placeholder="Bengaluru"></div>
+          <div><label for="propertyState">State</label><input id="propertyState" name="state" required maxlength="120" value="Karnataka"></div>
+          <div><label for="propertyLocality">Locality</label><input id="propertyLocality" name="locality" maxlength="120" placeholder="Area / locality"></div>
+          <div class="property-wide"><label for="propertyAddress">Address</label><input id="propertyAddress" name="address" maxlength="300" placeholder="Street address or site location"></div>
+          <div><label for="propertyLatitude">Latitude (optional)</label><input id="propertyLatitude" name="latitude" type="number" min="-90" max="90" step="any" placeholder="12.9716"></div>
+          <div><label for="propertyLongitude">Longitude (optional)</label><input id="propertyLongitude" name="longitude" type="number" min="-180" max="180" step="any" placeholder="77.5946"></div>
+          <div class="property-wide"><label for="propertyDescription">Description</label><textarea id="propertyDescription" name="description" rows="2" maxlength="2000" placeholder="Describe the property offering and key details"></textarea></div>
+          <button type="submit" id="propertyCreateButton">Save draft offering</button>
+          <p id="propertyMessage" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+        <form id="propertyUnitForm" class="property-form property-unit-form" hidden>
+          <h4>Add a unit to a draft offering</h4>
+          <div><label for="propertyUnitOffering">Draft offering</label><select id="propertyUnitOffering" name="offeringId" required><option value="">Select draft offering</option></select></div>
+          <div><label for="propertyUnitNumber">Unit / plot number</label><input id="propertyUnitNumber" name="unitNumber" required maxlength="40" placeholder="A-101"></div>
+          <div><label for="propertyUnitArea">Area</label><input id="propertyUnitArea" name="area" type="number" min="0.001" step="0.001" placeholder="1200"></div>
+          <div><label for="propertyUnitAreaUnit">Area unit</label><select id="propertyUnitAreaUnit" name="areaUnit"><option value="SQ_FT">Sq. ft.</option><option value="SQ_YD">Sq. yd.</option><option value="SQ_M">Sq. m.</option><option value="ACRE">Acre</option></select></div>
+          <div><label for="propertyUnitFacing">Facing</label><input id="propertyUnitFacing" name="facing" maxlength="40" placeholder="East"></div>
+          <div><label for="propertyUnitRoadWidth">Road width (ft)</label><input id="propertyUnitRoadWidth" name="roadWidth" type="number" min="0.001" step="0.01" placeholder="30"></div>
+          <div><label for="propertyUnitPrice">Asking price (₹)</label><input id="propertyUnitPrice" name="askingPrice" type="number" min="0" step="0.01" placeholder="6500000"></div>
+          <button type="submit" id="propertyUnitSubmit">Add property unit</button>
+          <p id="propertyUnitMessage" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+        <div id="propertyList" class="property-list empty-state">Loading property inventory…</div>
       </section>
       <section class="hero-card">
         <div class="hero-card-img"></div><div class="hero-card-content">

@@ -178,7 +178,7 @@ app.get("/api/auth/me", authenticate, asyncRoute(async (req, res) => {
 
 const propertyAdminRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS];
 const propertyReviewerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR];
-const propertyReadRoles: UserRole[] = [...propertyAdminRoles, UserRole.SALES, UserRole.FRONT_DESK, UserRole.FINANCE, UserRole.AUDITOR, UserRole.CUSTOMER];
+const propertyReadRoles: UserRole[] = [...propertyAdminRoles, UserRole.SALES, UserRole.FRONT_DESK, UserRole.SITE_ENGINEER, UserRole.PROCUREMENT, UserRole.FINANCE, UserRole.AUDITOR, UserRole.CUSTOMER];
 
 const propertyOfferingCreateSchema = z.object({
   code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),

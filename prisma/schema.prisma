@@ -108,6 +108,8 @@ model User {
   reviewedScopeChanges ScopeChangeRequest[] @relation("ScopeChangeReviewer")
   createdPropertyOfferings PropertyOffering[] @relation("PropertyOfferingCreator")
   reviewedPropertyOfferings PropertyOffering[] @relation("PropertyOfferingReviewer")
+  createdPropertySchemes PropertyScheme[] @relation("PropertySchemeCreator")
+  reviewedPropertySchemes PropertyScheme[] @relation("PropertySchemeReviewer")
 }
 
 model Project {
@@ -813,6 +815,7 @@ model PropertyOffering {
   createdBy     User                   @relation("PropertyOfferingCreator", fields: [createdById], references: [id])
   reviewedBy    User?                  @relation("PropertyOfferingReviewer", fields: [reviewedById], references: [id])
   units         PropertyUnit[]
+  schemes       PropertyScheme[]
   @@index([status, category, city])
   @@index([createdById, createdAt])
 }
@@ -839,4 +842,80 @@ model PropertyUnit {
   offering         PropertyOffering   @relation(fields: [offeringId], references: [id], onDelete: Cascade)
   @@unique([offeringId, unitNumber])
   @@index([offeringId, status])
+}
+
+enum PropertySchemePlanType {
+  FIXED
+  FLEXIBLE
+}
+
+enum PropertySchemeStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  PUBLISHED
+  PAUSED
+  WITHDRAWN
+}
+
+enum PropertySchemeLineType {
+  RECURRING
+  LUMP_SUM
+}
+
+enum PropertySchemeFrequency {
+  ONCE
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+model PropertyScheme {
+  id           String                @id @default(uuid())
+  offeringId   String
+  code         String
+  name         String
+  description  String?
+  planType     PropertySchemePlanType
+  totalPrice   Decimal               @db.Decimal(14, 2)
+  currency     String                @default("INR")
+  status       PropertySchemeStatus  @default(DRAFT)
+  reviewNotes  String?
+  createdById  String
+  reviewedById String?
+  reviewedAt   DateTime?
+  publishedAt  DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  offering     PropertyOffering      @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  createdBy    User                  @relation("PropertySchemeCreator", fields: [createdById], references: [id])
+  reviewedBy   User?                 @relation("PropertySchemeReviewer", fields: [reviewedById], references: [id])
+  lines        PropertySchemeLine[]
+  @@unique([offeringId, code])
+  @@index([offeringId, status])
+  @@index([status, createdAt])
+}
+
+model PropertySchemeLine {
+  id              String                  @id @default(uuid())
+  schemeId        String
+  sequence        Int
+  label           String
+  lineType        PropertySchemeLineType
+  frequency       PropertySchemeFrequency
+  installmentCount Int
+  dueOffsetDays   Int                     @default(0)
+  fixedAmount     Decimal?                @db.Decimal(14, 2)
+  minimumAmount   Decimal?                @db.Decimal(14, 2)
+  suggestedAmount Decimal?                @db.Decimal(14, 2)
+  maximumAmount   Decimal?                @db.Decimal(14, 2)
+  notes           String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  scheme          PropertyScheme          @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  @@unique([schemeId, sequence])
+  @@index([schemeId, sequence])
 }

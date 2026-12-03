@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 async function portalFiles() {
   const [html, js, css] = await Promise.all([
@@ -82,4 +84,8 @@ test("every portal button has a non-empty accessible name", async () => {
   const accessibleNames = buttons.map(match => match[2].replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#\d+;|&[a-z]+;/gi, " ").trim());
   assert.equal(accessibleNames.length, buttons.length);
   assert.ok(accessibleNames.every(name => name.length > 0), "icon-only and action buttons must expose an accessible name");
+});
+
+test("portal runtime JavaScript parses before browser execution", async () => {
+  execFileSync(process.execPath, ["--check", fileURLToPath(new URL("../portal.js", import.meta.url))], { stdio: "pipe" });
 });

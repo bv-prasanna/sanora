@@ -19,8 +19,8 @@ This is a delivery-control document, not a declaration of production readiness. 
 |---|---|---|---|
 | Product vision and public company presence | Partially implemented | `index.html`, public enquiry API, responsive styles | Final content and asset review, real-device/browser checks, production domain and enquiry delivery verification |
 | Roles, identity and access | Partially implemented | Prisma roles, authentication, project membership/access checks, route-security contracts | Exhaustive role × action × project/branch matrix; invitation lifecycle and negative DB-backed access tests for every sensitive route |
-| Property inventory and catalogue | Not implemented | BRD requirements only | Inventory, unit availability/history, media/documents, maps, bulk import, lead-to-booking lifecycle |
-| Configurable property schemes | Not implemented | BRD requirements only | Versioned scheme builder, mixed/flexible schedules, due calendars, receipts, allocation, cancellation/refund and legal approval gates |
+| Property inventory and catalogue | Partially implemented | `PropertyOffering`/`PropertyUnit` models, role-gated inventory APIs, draft/review/approval/publication, unit availability transitions, responsive portal forms/cards and PostgreSQL integration tests | Media/documents, maps, bulk import/search/pagination, property enquiries, unit reservation/booking and lead-to-sale lifecycle |
+| Configurable property schemes | Partially implemented | `PropertyScheme`/`PropertySchemeLine` models, fixed/flexible plan validation, recurring and lump-sum schedules, exact fixed-price reconciliation, maker-checker review, publication and customer read-only plan view | Customer enrolment, unit allocation, generated due calendars, receipts, payment collection/reconciliation, outstanding balances, cancellation/refund and legal approval gates |
 | Property and construction referral programmes | Not implemented | BRD requirements only | Independent attribution, configurable reward rules, eligibility, clawbacks, approval, ledger and settlement |
 | Branch and branch-partner network | Not implemented | Role enums and BRD only; role enum alone is not a branch module | Branch/territory records, partner agreements, effective dates, attribution and cross-branch access controls |
 | Branch profit-share ledger | Not implemented | BRD requirements only | Versioned share rules, transaction attribution, maker-checker, monthly accrual, reconciliation and settlement |
@@ -35,12 +35,12 @@ This is a delivery-control document, not a declaration of production readiness. 
 | Customer portal and live project tracking | Partially implemented | Portal live data, project statement, milestones/tasks, scope-change decisions and document surfaces | Browser-based customer journey tests, privacy regression tests and responsive visual checks |
 | Reception and communications | Partially implemented | Reception desk lead/communication workflows, email/WhatsApp provider adapters | Provider delivery/read webhooks, retry/dead-letter operations, consent enforcement and verified provider sandbox tests |
 | Notifications | Partially implemented | In-app notifications and provider integration foundations | Delivery observability, retry policies, template localization and provider failure tests |
-| Role-based web/mobile applications | Partially implemented | Responsive web portal and installable PWA/offline shell | Real-device validation, accessibility audit and complete role-specific navigation/action tests |
+| Role-based web/mobile applications | Partially implemented | Responsive web portal, property inventory and payment-plan workspaces, role-gated actions and installable PWA/offline shell | Real-device validation, accessibility audit and complete role-specific navigation/action tests; native Android/iOS packaging remains unimplemented |
 | Native Android/iOS apps | Not implemented | PWA is not a native app | Native packaging, device permissions, secure storage, push, store signing/release and device test matrix |
 | Reports and operational dashboards | Partially implemented | Staff operations overview and project/customer statements | Finance close, branch, referral, property inventory, procurement and audit reports |
 | Security and non-functional quality | Partially implemented | Helmet/security headers, rate limiting, authentication, route contracts, validation, idempotency and audit logging | Threat model, load/performance tests, dependency/security review, backup/restore drill and production secret/session review |
 | UI/UX status and accessibility | Partially implemented | Live status regions, form feedback contracts, mobile navigation state, PWA install feedback | Real-browser keyboard/screen-reader checks, visual regression, responsive breakpoints and complete empty/loading/error/success-state audit |
-| Automated quality and coverage | Validation pending | Node test suite, PostgreSQL CI service, configured 98% line/branch/function gate | Extend integration coverage across all workflows; separately instrument route/frontend code; publish coverage scope and trend |
+| Automated quality and coverage | Partially implemented | 66 full-suite tests, PostgreSQL-backed API integration and configured coverage gate: 100.00% lines, 98.23% branches, 99.53% functions for the documented coverage scope | Extend integration coverage across all workflows; separately instrument route/frontend code; add browser/device E2E and publish coverage scope/trend |
 
 ## Quality gates
 
@@ -55,15 +55,17 @@ A requirement is eligible to be marked complete only when applicable checks pass
 
 ## Coverage interpretation
 
-The configured `npm run test:coverage` gate enforces 98% line, branch and function coverage for the compiled domain/shared modules included by the coverage harness. It is **not** a whole-application percentage: Express route handlers, browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are not all included in that denominator. PostgreSQL-backed integration tests add workflow evidence but do not change the scope of the configured coverage report.
+The latest successful CI run executes 66 full-suite tests (64 in the configured coverage run) and reports 100.00% line, 98.23% branch and 99.53% function coverage. The configured `npm run test:coverage` gate enforces 98% line, branch and function coverage for the compiled domain/shared modules included by the coverage harness. It is **not** a whole-application percentage: Express route handlers, browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are not all included in that denominator. PostgreSQL-backed integration tests add workflow evidence but do not change the scope of the configured coverage report.
 
 Do not publish a single overall completion percentage until each BRD acceptance criterion is decomposed into an atomic, testable item and the denominator is agreed. Report separate backend, frontend, mobile, integration, operational and quality completion rates from that inventory. Do not count a partially implemented module as complete.
 
 ## Next delivery sequence
 
-1. Complete PostgreSQL integration coverage for finance maker-checker, purchase-order receipt lifecycle and labour-to-ledger posting.
-2. Add DB-backed tests for inspection/safety closure, customer privacy, role/project access and concurrent state transitions.
-3. Add browser end-to-end tests for public enquiry, customer activation, staff login, customer portal and mobile navigation/status flows.
-4. Close document storage, provider delivery, retry and operational observability gaps.
-5. Build missing BRD business lines: property catalogue/schemes, referral programmes, branches/partner profit share and monthly close.
-6. Validate native mobile scope separately from the PWA; do not describe the PWA as an Android/iOS native app.
+1. Complete document upload confirmation, private download, configured bucket-policy, malware-scanning and retention/restore validation.
+2. Build property customer enrolment, unit allocation/reservation, generated due calendars, payment collection/reconciliation, receipts, outstanding balances and cancellation/refund workflows after commercial/legal/accounting sign-off.
+3. Implement the independent referral programme: attribution, configurable reward rules, eligibility, clawbacks, approval, ledger and settlement.
+4. Implement branches and partner agreements, territory-scoped permissions, project attribution and a versioned branch profit-share ledger with reconciliation/settlement.
+5. Implement monthly financial close with bank/payment reconciliation, period locks, exceptions, approval and audited reopen.
+6. Add real-browser E2E for public enquiry, customer activation, staff login, property catalogue/scheme visibility, customer portal and responsive navigation.
+7. Close email/WhatsApp delivery webhooks, retries, dead-letter handling and production observability.
+8. Validate mobile PWA behaviour on physical Android/iOS devices and decide/build native Android/iOS separately; do not describe the PWA as a native app.

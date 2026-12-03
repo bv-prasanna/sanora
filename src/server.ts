@@ -1608,6 +1608,91 @@ app.patch("/api/tasks/:id", authenticate, allow(...planningRoles), asyncRoute(as
   return res.json({ task: updated, message: "Project task updated." });
 }));
 
+
+
+const scopeChangeRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SITE_ENGINEER];
+const scopeChangeCreateSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  description: z.string().trim().min(5).max(3000),
+  reason: z.string().trim().min(3).max(1200),
+  estimatedCostImpact: z.number().finite().min(-100000000).max(100000000).optional(),
+  estimatedDaysImpact: z.number().int().min(-3650).max(3650).optional()
+});
+
+app.get("/api/projects/:id/scope-changes", authenticate, asyncRoute(async (req, res) => {
+  const projectId = routeParam(req, "id");
+  if (!(await projectAccess(req.user!, projectId, "READ"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  const isCustomer = req.user!.role === UserRole.CUSTOMER;
+  const requests = await prisma.scopeChangeRequest.findMany({
+    where: { projectId }, orderBy: { createdAt: "desc" },
+    include: { createdBy: { select: { id: true, name: true } }, reviewedBy: { select: { id: true, name: true } } }
+  });
+  return res.json({ scopeChanges: requests.map(item => isCustomer ? {
+    id: item.id, title: item.title, description: item.description, reason: item.reason,
+    estimatedCostImpact: item.estimatedCostImpact, estimatedDaysImpact: item.estimatedDaysImpact,
+    status: item.status, customerDecision: item.customerDecision, customerDecisionAt: item.customerDecisionAt,
+    createdAt: item.createdAt, createdBy: item.createdBy
+  } : item) });
+}));
+
+app.post("/api/projects/:id/scope-changes", authenticate, allow(...scopeChangeRoles), asyncRoute(async (req, res) => {
+  const projectId = routeParam(req, "id");
+  if (!(await projectAccess(req.user!, projectId, "UPDATE"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  const body = scopeChangeCreateSchema.parse(req.body);
+  const created = await prisma.$transaction(async tx => {
+    const item = await tx.scopeChangeRequest.create({ data: {
+      projectId, title: body.title, description: body.description, reason: body.reason,
+      estimatedCostImpact: body.estimatedCostImpact === undefined ? undefined : money(body.estimatedCostImpact),
+      estimatedDaysImpact: body.estimatedDaysImpact, createdById: req.user!.id
+    } });
+    await audit(tx, req.user!.id, "SCOPE_CHANGE_SUBMITTED", "ScopeChangeRequest", item.id, { projectId, title: item.title });
+    return item;
+  });
+  return res.status(201).json({ scopeChange: created, message: "Scope change submitted for review. Do not begin changed work until customer consent and internal approvals are complete." });
+}));
+
+app.patch("/api/scope-changes/:id/review", authenticate, allow(...scopeChangeRoles.filter(role => role !== UserRole.SITE_ENGINEER)), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const current = await prisma.scopeChangeRequest.findUnique({ where: { id } });
+  if (!current || !(await projectAccess(req.user!, current.projectId, "MANAGE"))) return res.status(404).json({ error: { code: "SCOPE_CHANGE_NOT_FOUND", message: "Scope change was not found." } });
+  const body = z.object({ status: z.enum(["APPROVED", "REJECTED"]), reviewNotes: z.string().trim().max(1200).optional() }).parse(req.body);
+  try { validateScopeChangeReview(current.status, current.customerDecision, body.status); }
+  catch (error) { return res.status(409).json({ error: { code: "SCOPE_CHANGE_REVIEW_NOT_ALLOWED", message: error instanceof Error ? error.message : "Scope change cannot be reviewed." } }); }
+  const saved = await prisma.$transaction(async tx => {
+    const claim = await tx.scopeChangeRequest.updateMany({
+      where: { id, status: ScopeChangeStatus.SUBMITTED, customerDecision: current.customerDecision },
+      data: { status: body.status, reviewNotes: body.reviewNotes, reviewedById: req.user!.id, reviewedAt: new Date() }
+    });
+    if (claim.count !== 1) return null;
+    const updated = await tx.scopeChangeRequest.findUniqueOrThrow({ where: { id } });
+    await audit(tx, req.user!.id, "SCOPE_CHANGE_REVIEWED", "ScopeChangeRequest", id, { projectId: current.projectId, status: body.status });
+    return updated;
+  });
+  if (!saved) return res.status(409).json({ error: { code: "SCOPE_CHANGE_ALREADY_REVIEWED", message: "This scope change was updated by another user. Refresh and review the latest status." } });
+  return res.json({ scopeChange: saved, message: body.status === "APPROVED" ? "Scope change internally approved. Update the project plan and estimate before execution." : "Scope change rejected." });
+}));
+
+app.patch("/api/scope-changes/:id/customer-decision", authenticate, allow(UserRole.CUSTOMER), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const current = await prisma.scopeChangeRequest.findUnique({ where: { id }, include: { project: { select: { customerId: true } } } });
+  if (!current || current.project.customerId !== req.user!.id) return res.status(404).json({ error: { code: "SCOPE_CHANGE_NOT_FOUND", message: "Scope change was not found." } });
+  const body = z.object({ decision: z.enum(["ACCEPTED", "DECLINED"]) }).parse(req.body);
+  try { validateCustomerScopeDecision(current.status, current.customerDecision, body.decision); }
+  catch (error) { return res.status(409).json({ error: { code: "SCOPE_CHANGE_DECISION_CLOSED", message: error instanceof Error ? error.message : "Customer decision is closed." } }); }
+  const saved = await prisma.$transaction(async tx => {
+    const claim = await tx.scopeChangeRequest.updateMany({
+      where: { id, status: ScopeChangeStatus.SUBMITTED, customerDecision: ScopeChangeCustomerDecision.PENDING },
+      data: { customerDecision: body.decision, customerDecisionAt: new Date() }
+    });
+    if (claim.count !== 1) return null;
+    const updated = await tx.scopeChangeRequest.findUniqueOrThrow({ where: { id } });
+    await audit(tx, req.user!.id, "SCOPE_CHANGE_CUSTOMER_DECISION", "ScopeChangeRequest", id, { projectId: current.projectId, decision: body.decision });
+    return updated;
+  });
+  if (!saved) return res.status(409).json({ error: { code: "SCOPE_CHANGE_DECISION_CLOSED", message: "This scope change was updated by another user. Refresh to see the latest decision." } });
+  return res.json({ scopeChange: saved, message: body.decision === "ACCEPTED" ? "Customer acceptance recorded. Internal approval is still required before the change is authorised." : "Customer declined the proposed scope change." });
+}));
+
 app.listen(port, () => console.log(`Sanora API listening on :${port}`));
 process.on("SIGINT", async () => { await prisma.$disconnect(); process.exit(0); });
 process.on("SIGTERM", async () => { await prisma.$disconnect(); process.exit(0); });

@@ -573,7 +573,7 @@ const referralCreateSchema = z.object({
   propertyOfferingId: z.string().uuid().optional(),
   referredName: z.string().trim().min(2).max(160),
   referredEmail: z.string().trim().email().max(254).transform(value => value.toLowerCase()).optional(),
-  referredPhone: z.string().trim().min(7).max(24).regex(/^\+?[0-9 ().-]+$/).optional()
+  referredPhone: z.string().trim().min(7).max(24).regex(/^\+?[0-9 ().-]+$/).transform(value => value.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "")).optional()
 }).superRefine((value, ctx) => {
   if (!value.referredEmail && !value.referredPhone) ctx.addIssue({ code: "custom", message: "Provide an email address or phone number for the referred person.", path: ["referredEmail"] });
 });
@@ -743,10 +743,14 @@ app.get("/api/referrals", authenticate, asyncRoute(async (req, res) => {
       program: { select: { id: true, code: true, name: true, rewardType: true, rewardValue: true, currency: true } },
       propertyOffering: { select: { id: true, code: true, name: true, city: true } },
       referrer: { select: { id: true, name: true, email: true } },
-      reward: true
+      reward: { select: { id: true, amount: true, currency: true, status: true, approvedAt: true, settledAt: true } }
     }
   });
-  const safeReferrals = referrals.map(referral => customerView ? { ...referral, staffNotes: undefined } : referral);
+  const safeReferrals = referrals.map(referral => {
+    if (!customerView) return referral;
+    const { staffNotes, convertedById, ...safeReferral } = referral;
+    return safeReferral;
+  });
   return res.json({ referrals: safeReferrals });
 }));
 
@@ -759,11 +763,15 @@ app.get("/api/referrals/:id", authenticate, asyncRoute(async (req, res) => {
       program: { select: { id: true, code: true, name: true, rewardType: true, rewardValue: true, currency: true } },
       propertyOffering: { select: { id: true, code: true, name: true, city: true } },
       referrer: { select: { id: true, name: true, email: true } },
-      reward: true
+      reward: { select: { id: true, amount: true, currency: true, status: true, approvedAt: true, settledAt: true } }
     }
   });
   if (!referral) return res.status(404).json({ error: { code: "REFERRAL_NOT_FOUND", message: "Referral was not found." } });
-  return res.json({ referral: customerView ? { ...referral, staffNotes: undefined } : referral });
+  if (customerView) {
+    const { staffNotes, convertedById, ...safeReferral } = referral;
+    return res.json({ referral: safeReferral });
+  }
+  return res.json({ referral });
 }));
 
 app.post("/api/referrals", authenticate, requireRole(UserRole.CUSTOMER), asyncRoute(async (req, res) => {

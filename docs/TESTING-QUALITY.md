@@ -4,7 +4,7 @@
 
 - **Public landing page** — enquiry submission now exposes a polite live status region for pending, success and error states. The mobile navigation has a persistent controlled region and announces its expanded/collapsed state.
 - **Customer activation page** — missing/expired invitation, password length, password mismatch, activation success and API failure messages are exposed through a live status region. The invitation token is removed from the address bar before submission.
-- **Project portal** — the 16 server-backed entry forms have associated live status regions. The site-diary filter is intentionally local and does not need a server submission message. Static checks verify unique IDs and that JavaScript ID selectors exist in the page.
+- **Project portal** — all 16 server-backed entry forms (plus the local-only site-diary filter) have associated live status regions. The site-diary filter is intentionally local and does not need a server submission message. Static checks verify unique IDs and that JavaScript ID selectors exist in the page.
 - **Offline page** — explains that project balances, approvals, documents and live site updates require reconnection, and provides a route back to the workspace.
 
 ## Commands
@@ -28,7 +28,7 @@ The CI run for the portal audit and test-hardening changes reported:
 | Branch coverage | 98.23% | 98% |
 | Function coverage | 100.00% | 98% |
 
-The run contains 37 distinct test cases. Coverage is measured for the compiled domain modules and shared App Skeleton modules loaded by the test suite, plus the tests themselves.
+The baseline run contained 37 distinct test cases; the new page-level contract suite adds three checks for complete form-to-status mapping, live-region announcement attributes and public/activation labels. Coverage is measured for the compiled domain modules and shared App Skeleton modules loaded by the test suite, plus the tests themselves.
 
 ## Important scope limitation
 

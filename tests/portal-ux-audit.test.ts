@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+async function portalFiles() {
+  const [html, js, css] = await Promise.all([
+    readFile(new URL("../portal.html", import.meta.url), "utf8"),
+    readFile(new URL("../portal.js", import.meta.url), "utf8"),
+    readFile(new URL("../portal.css", import.meta.url), "utf8")
+  ]);
+  return { html, js, css };
+}
+
+test("all portal data-entry forms have a connected accessible status region", async () => {
+  const { html } = await portalFiles();
+  const formFeedback = {
+    loginForm: "loginMessage",
+    receptionForm: "receptionMessage",
+    customerInviteForm: "customerInviteMessage",
+    projectCreateForm: "projectCreateMessage",
+    projectMemberForm: "projectMemberMessage",
+    topUpForm: "topUpMessage",
+    estimateCreateForm: "estimateFormMessage",
+    vendorCreateForm: "vendorFormMessage",
+    purchaseOrderCreateForm: "poFormMessage",
+    labourCreateForm: "labourFormMessage",
+    inspectionForm: "inspectionMessage",
+    siteUpdateForm: "siteUpdateMessage",
+    milestoneForm: "planningMessage",
+    taskForm: "planningMessage",
+    scopeChangeForm: "scopeChangeMessage",
+    documentUploadForm: "documentUploadMessage"
+  };
+  for (const [formId, messageId] of Object.entries(formFeedback)) {
+    assert.match(html, new RegExp('<form[^>]*id="' + formId + '"'), formId + " exists");
+    assert.match(html, new RegExp('<[^>]+id="' + messageId + '"[^>]*role="status"[^>]*aria-live="polite"'), messageId + " is an accessible live status region");
+  }
+  // Site diary filters are intentionally local and do not submit a server-side action.
+  assert.match(html, /<form[^>]*id="siteDiaryFilters"/);
+});
+
+test("portal HTML IDs are unique and every static JavaScript ID selector exists", async () => {
+  const { html, js } = await portalFiles();
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(new Set(ids).size, ids.length, "duplicate HTML IDs are not allowed");
+  const idSet = new Set(ids);
+  const selectors = [...js.matchAll(/\$\("#([A-Za-z][\w-]*)"\)/g)].map(match => match[1]);
+  const missing = [...new Set(selectors.filter(id => !idSet.has(id)))];
+  assert.deepEqual(missing, [], "all static JavaScript selectors must resolve in portal.html");
+});
+
+test("portal feedback helper writes plain text and status regions cover operational workflows", async () => {
+  const { html, js, css } = await portalFiles();
+  assert.match(js, /node\.textContent = value \|\| ""/);
+  assert.match(js, /node\.dataset\.kind = kind/);
+  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage"]) {
+    assert.match(html, new RegExp('id="' + id + '"[^>]*role="status"[^>]*aria-live="polite"'));
+  }
+  assert.match(css, /@media/);
+});

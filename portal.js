@@ -1052,27 +1052,42 @@
     let createdMilestones = 0, createdTasks = 0;
     try {
       const current = await api("/projects/" + encodeURIComponent(activeProjectId) + "/work-plan");
-      if ((current.milestones || []).length || (current.tasks || []).length) {
-        const proceed = window.confirm("This project already has milestones or tasks. Add the alteration template alongside the existing plan? Existing work will not be changed.");
-        if (!proceed) return;
-      } else if (!window.confirm("Add 7 suggested alteration milestones and 14 starter tasks to this project? You can edit the plan afterwards.")) return;
+      const existingMilestones = current.milestones || [];
+      const existingTasks = current.tasks || [];
+      if (!window.confirm("Add any missing items from the alteration starter plan? Existing milestones and tasks with matching titles will be reused, not duplicated. Existing work will not be changed.")) return;
       button.textContent = "Creating plan…";
+      let skippedMilestones = 0, skippedTasks = 0;
       for (let index = 0; index < milestones.length; index++) {
         const item = milestones[index];
-        const created = await api("/projects/" + encodeURIComponent(activeProjectId) + "/milestones", {
-          method: "POST",
-          body: JSON.stringify({ title: item.title, description: item.description, sequence: index + 1, customerVisible: false })
-        });
-        createdMilestones++;
-        for (const title of item.tasks) {
-          await api("/projects/" + encodeURIComponent(activeProjectId) + "/tasks", {
+        const normalizedTitle = item.title.trim().toLocaleLowerCase();
+        let milestone = existingMilestones.find(entry => entry.title.trim().toLocaleLowerCase() === normalizedTitle);
+        if (milestone) {
+          skippedMilestones++;
+        } else {
+          const created = await api("/projects/" + encodeURIComponent(activeProjectId) + "/milestones", {
             method: "POST",
-            body: JSON.stringify({ title, workPackage: item.title, milestoneId: created.milestone.id, weight: 1, customerVisible: false })
+            body: JSON.stringify({ title: item.title, description: item.description, sequence: index + 1, customerVisible: false })
           });
+          milestone = created.milestone;
+          existingMilestones.push(milestone);
+          createdMilestones++;
+        }
+        for (const title of item.tasks) {
+          const taskTitle = title.trim().toLocaleLowerCase();
+          const alreadyExists = existingTasks.some(entry =>
+            entry.title.trim().toLocaleLowerCase() === taskTitle &&
+            (entry.milestoneId === milestone.id || entry.workPackage === item.title)
+          );
+          if (alreadyExists) { skippedTasks++; continue; }
+          const createdTask = await api("/projects/" + encodeURIComponent(activeProjectId) + "/tasks", {
+            method: "POST",
+            body: JSON.stringify({ title, workPackage: item.title, milestoneId: milestone.id, weight: 1, customerVisible: false })
+          });
+          existingTasks.push(createdTask.task);
           createdTasks++;
         }
       }
-      message("#planningMessage", "Added " + createdMilestones + " milestones and " + createdTasks + " starter tasks. Review and tailor this plan to the approved alteration scope.", "info");
+      message("#planningMessage", "Alteration starter checked: added " + createdMilestones + " milestones and " + createdTasks + " tasks; reused " + skippedMilestones + " milestones and skipped " + skippedTasks + " existing tasks. Review and tailor the plan to the approved alteration scope.", "info");
       await loadProject(activeProjectId);
     } catch (error) {
       message("#planningMessage", "Template partially applied: " + createdMilestones + " milestones and " + createdTasks + " tasks were created. " + error.message + " Refresh the project plan before retrying to avoid duplicates.", "error");

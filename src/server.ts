@@ -1239,17 +1239,6 @@ app.get("/api/projects/:id/finance-queue", authenticate, asyncRoute(async (req, 
   return res.json({ ledgerEntries, labourRecords, purchaseOrders });
 }));
 
-app.use((req, res) => res.status(404).json({ error: { code: "ROUTE_NOT_FOUND", message: "The requested service endpoint was not found." } }));
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  if (err instanceof ZodError) return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Please check the submitted information.", details: err.issues.map(i => ({ field: i.path.join("."), message: i.message })) } });
-  const e = err as { status?: number; code?: string; message?: string };
-  if (e.status) return res.status(e.status).json({ error: { code: e.code || "REQUEST_FAILED", message: e.message || "The request could not be completed." } });
-  if (e.code === "P2002") return res.status(409).json({ error: { code: "DUPLICATE_REQUEST", message: "This request has already been recorded." } });
-  console.error("Unhandled API error", err);
-  return res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Something went wrong. Please try again or contact support." } });
-});
-
-
 app.get("/api/projects/:id/documents", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
@@ -1692,6 +1681,16 @@ app.patch("/api/scope-changes/:id/customer-decision", authenticate, allow(UserRo
   if (!saved) return res.status(409).json({ error: { code: "SCOPE_CHANGE_DECISION_CLOSED", message: "This scope change was updated by another user. Refresh to see the latest decision." } });
   return res.json({ scopeChange: saved, message: body.decision === "ACCEPTED" ? "Customer acceptance recorded. Internal approval is still required before the change is authorised." : "Customer declined the proposed scope change." });
 }));
+
+app.use((req, res) => res.status(404).json({ error: { code: "ROUTE_NOT_FOUND", message: "The requested service endpoint was not found." } }));
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ZodError) return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Please check the submitted information.", details: err.issues.map(i => ({ field: i.path.join("."), message: i.message })) } });
+  const e = err as { status?: number; code?: string; message?: string };
+  if (e.status) return res.status(e.status).json({ error: { code: e.code || "REQUEST_FAILED", message: e.message || "The request could not be completed." } });
+  if (e.code === "P2002") return res.status(409).json({ error: { code: "DUPLICATE_REQUEST", message: "This request has already been recorded." } });
+  console.error("Unhandled API error", err);
+  return res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Something went wrong. Please try again or contact support." } });
+});
 
 export { app };
 

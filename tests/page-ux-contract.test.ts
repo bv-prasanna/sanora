@@ -27,7 +27,8 @@ test("every portal form has an explicitly mapped live feedback region", async ()
     scopeChangeForm: "scopeChangeMessage",
     documentUploadForm: "documentUploadMessage",
     propertyCreateForm: "propertyMessage",
-    propertyUnitForm: "propertyUnitMessage"
+    propertyUnitForm: "propertyUnitMessage",
+    propertySchemeCreateForm: "propertySchemeMessage"
   };
   const localOnlyForms = new Set(["siteDiaryFilters"]);
   assert.deepEqual(formIds.filter(id => !localOnlyForms.has(id)).sort(), Object.keys(expected).sort());

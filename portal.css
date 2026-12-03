@@ -91,3 +91,12 @@
 .alteration-template p{margin:5px 0 0;max-width:700px;font-size:11px;line-height:1.65;color:#788178}
 .alteration-template button{flex:0 0 auto}
 @media(max-width:650px){.alteration-template{align-items:stretch;flex-direction:column}.alteration-template button{width:100%}}
+
+.site-diary-filters{display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr;gap:9px;padding:12px 0;border-bottom:1px solid #eceee8;margin-bottom:8px}
+.site-diary-filters>div{min-width:0}
+.site-diary-filters label{display:block;font-size:8px;font-weight:700;color:#647064;margin:0 0 5px}
+.site-diary-filters input,.site-diary-filters select{width:100%;min-width:0;border:1px solid #dedfd8;background:#fcfcfa;padding:9px;font:9px "DM Sans";color:#334237}
+.site-diary-filter-actions{display:flex;align-items:end;gap:6px;grid-column:1/-1}
+.site-diary-filter-actions button{padding:8px 12px;font-size:9px}
+#siteDiaryCount{grid-column:1/-1;color:#858e84;font-size:8px}
+@media(max-width:640px){.site-diary-filters{grid-template-columns:1fr 1fr}.site-diary-filters>div:first-child{grid-column:1/-1}.site-diary-filter-actions{grid-column:1/-1}}

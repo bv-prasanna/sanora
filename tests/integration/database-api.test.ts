@@ -19,6 +19,7 @@ test("database-backed API covers login, project access and scope-change consent/
   let customerId = "";
   let financeMakerId = "";
   let financeCheckerId = "";
+  let directorId = "";
   let salesId = "";
   let siteEngineerId = "";
   let otherCustomerId = "";
@@ -766,6 +767,13 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(financePropertyReview.status, 403);
 
+    const propertySelfReview = await request("/api/properties/" + propertyId + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "APPROVE" })
+    });
+    assert.equal(propertySelfReview.status, 403);
+    assert.equal((await propertySelfReview.json() as { error: { code: string } }).error.code, "PROPERTY_MAKER_CANNOT_REVIEW");
+
     const missingPropertyRejectionReason = await request("/api/properties/" + propertyId + "/review", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
       body: JSON.stringify({ decision: "REJECT" })
@@ -773,20 +781,20 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(missingPropertyRejectionReason.status, 400);
 
     const propertyReview = await request("/api/properties/" + propertyId + "/review", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token },
       body: JSON.stringify({ decision: "APPROVE", notes: "Integration fixture reviewed." })
     });
     assert.equal(propertyReview.status, 200);
     assert.equal((await propertyReview.json() as { property: { status: string } }).property.status, "APPROVED");
 
     const propertyPublish = await request("/api/properties/" + propertyId + "/publish", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token }
     });
     assert.equal(propertyPublish.status, 200);
     assert.equal((await propertyPublish.json() as { property: { status: string } }).property.status, "PUBLISHED");
 
     const duplicatePropertyPublish = await request("/api/properties/" + propertyId + "/publish", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token }
     });
     assert.equal(duplicatePropertyPublish.status, 409);
     assert.equal((await duplicatePropertyPublish.json() as { error: { code: string } }).error.code, "PROPERTY_NOT_APPROVED");
@@ -914,6 +922,13 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(financeSchemeReview.status, 403);
 
+    const schemeSelfReview = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "APPROVE" })
+    });
+    assert.equal(schemeSelfReview.status, 403);
+    assert.equal((await schemeSelfReview.json() as { error: { code: string } }).error.code, "PROPERTY_SCHEME_MAKER_CANNOT_REVIEW");
+
     const missingSchemeRejectionReason = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/review", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
       body: JSON.stringify({ decision: "REJECT" })
@@ -921,14 +936,14 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(missingSchemeRejectionReason.status, 400);
 
     const fixedSchemeReview = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/review", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token },
       body: JSON.stringify({ decision: "APPROVE", notes: "Fixed plan arithmetic and schedule reviewed." })
     });
     assert.equal(fixedSchemeReview.status, 200);
     assert.equal((await fixedSchemeReview.json() as { scheme: { status: string } }).scheme.status, "APPROVED");
 
     const fixedSchemePublish = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/publish", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token }
     });
     assert.equal(fixedSchemePublish.status, 200);
     assert.equal((await fixedSchemePublish.json() as { scheme: { status: string } }).scheme.status, "PUBLISHED");
@@ -939,7 +954,7 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(flexibleSchemeSubmit.status, 200);
 
     const flexibleSchemeReject = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/review", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token },
       body: JSON.stringify({ decision: "REJECT", notes: "Please clarify the flexible contribution bounds." })
     });
     assert.equal(flexibleSchemeReject.status, 200);
@@ -950,12 +965,12 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(flexibleSchemeResubmit.status, 200);
     const flexibleSchemeApprove = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/review", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token },
       body: JSON.stringify({ decision: "APPROVE", notes: "Flexible plan limits reviewed." })
     });
     assert.equal(flexibleSchemeApprove.status, 200);
     const flexibleSchemePublish = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/publish", {
-      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+      method: "POST", headers: { Authorization: "Bearer " + directorSession.token }
     });
     assert.equal(flexibleSchemePublish.status, 200);
 
@@ -974,7 +989,7 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(auditCount, 3);
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
-    const userIds = [staffId, customerId, financeMakerId, financeCheckerId, salesId, siteEngineerId, otherCustomerId].filter(Boolean);
+    const userIds = [staffId, customerId, financeMakerId, financeCheckerId, directorId, salesId, siteEngineerId, otherCustomerId].filter(Boolean);
     if (userIds.length) {
       await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
       await prisma.notification.deleteMany({ where: { recipientId: { in: userIds } } });
@@ -987,6 +1002,7 @@ test("database-backed API covers login, project access and scope-change consent/
     if (customerId) await prisma.user.deleteMany({ where: { id: customerId } });
     if (financeMakerId) await prisma.user.deleteMany({ where: { id: financeMakerId } });
     if (financeCheckerId) await prisma.user.deleteMany({ where: { id: financeCheckerId } });
+    if (directorId) await prisma.user.deleteMany({ where: { id: directorId } });
     if (salesId) await prisma.user.deleteMany({ where: { id: salesId } });
     if (siteEngineerId) await prisma.user.deleteMany({ where: { id: siteEngineerId } });
     if (otherCustomerId) await prisma.user.deleteMany({ where: { id: otherCustomerId } });

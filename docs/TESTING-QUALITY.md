@@ -1,0 +1,37 @@
+# Sanora UI, UX and test quality
+
+## Pages and workflow surfaces reviewed
+
+- **Public landing page** — enquiry submission now exposes a polite live status region for pending, success and error states. The mobile navigation has a persistent controlled region and announces its expanded/collapsed state.
+- **Customer activation page** — missing/expired invitation, password length, password mismatch, activation success and API failure messages are exposed through a live status region. The invitation token is removed from the address bar before submission.
+- **Project portal** — the 16 server-backed entry forms have associated live status regions. The site-diary filter is intentionally local and does not need a server submission message. Static checks verify unique IDs and that JavaScript ID selectors exist in the page.
+- **Offline page** — explains that project balances, approvals, documents and live site updates require reconnection, and provides a route back to the workspace.
+
+## Commands
+
+```sh
+npm test
+npm run test:coverage
+```
+
+Both commands compile TypeScript first. The test command runs the Node test suite and JavaScript syntax checks. The coverage command runs the same suite with Node's built-in coverage instrumentation and enforces minimum **98% line, branch and function coverage**.
+
+Thresholds can be raised with `COVERAGE_LINES`, `COVERAGE_BRANCHES` and `COVERAGE_FUNCTIONS`.
+
+## Measured coverage
+
+The CI run for the portal audit and test-hardening changes reported:
+
+| Metric | Measured | Gate |
+|---|---:|---:|
+| Line coverage | 100.00% | 98% |
+| Branch coverage | 98.23% | 98% |
+| Function coverage | 100.00% | 98% |
+
+The run contains 37 distinct test cases. Coverage is measured for the compiled domain modules and shared App Skeleton modules loaded by the test suite, plus the tests themselves.
+
+## Important scope limitation
+
+These figures are **not whole-application coverage**. The current suite does not instrument the Express route handlers in `src/server.ts`, execute the portal in a real browser, or verify database-backed workflows against a disposable PostgreSQL instance. The landing, activation and portal UX tests include static markup/selector assertions; they are not a substitute for browser end-to-end tests. Real email/WhatsApp delivery and private object-storage permissions also need environment-backed integration checks.
+
+Next quality milestones are API integration tests for role/project access and finance/scope-change decisions, followed by browser tests for the public enquiry, activation and role-based portal workflows. Do not treat this report as production-readiness certification.

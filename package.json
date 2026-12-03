@@ -14,8 +14,8 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && tsx --test tests/*.test.ts && node --check portal.js && node --check app.js && node --check pwa.js && node --check service-worker.js && node --check accept-invitation.js",
-    "test:coverage": "npm run build && node --experimental-test-coverage --import tsx --test tests/*.test.ts"
+    "test": "npm run build && tsx --test tests/*.test.ts && node --check portal.js && node --check app.js && node --check pwa.js && node --check service-worker.js && node --check accept-invitation.js && node --check scripts/check-coverage.mjs",
+    "test:coverage": "npm run build && node scripts/check-coverage.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

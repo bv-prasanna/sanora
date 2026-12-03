@@ -172,3 +172,12 @@
 @media (max-width: 640px) {
   .property-unit-status-form { grid-template-columns: 1fr; }
 }
+
+.property-reject-form { display: grid; grid-template-columns: minmax(180px, 1fr) auto; gap: .35rem; align-items: end; width: 100%; padding-top: .5rem; }
+.property-reject-form label { grid-column: 1 / -1; color: var(--muted, #64748b); font-size: .7rem; }
+.property-reject-form textarea { width: 100%; min-width: 0; min-height: 52px; padding: .5rem; font: inherit; font-size: .75rem; }
+.property-reject-form button { min-height: 36px; padding: .45rem .65rem; font-size: .72rem; }
+@media (max-width: 640px) {
+  .property-reject-form { grid-template-columns: 1fr; }
+  .property-reject-form label { grid-column: auto; }
+}

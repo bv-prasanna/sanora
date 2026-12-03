@@ -121,3 +121,9 @@
   .scope-change-form .scope-change-wide { grid-column: auto; }
   .scope-change-card-head { flex-direction: column; }
 }
+
+/* Scope-change status cues remain distinct from the general project status pill. */
+.scope-status { white-space: normal; line-height: 1.35; }
+.scope-status[data-status="APPROVED"] { background: #e8f1e8; color: #416b48; }
+.scope-status[data-status="REJECTED"], .scope-status[data-customer-decision="DECLINED"] { background: #f7eae7; color: #965246; }
+.scope-status[data-status="SUBMITTED"][data-customer-decision="PENDING"] { background: #f5f0e3; color: #80683e; }

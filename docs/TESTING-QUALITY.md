@@ -1,39 +1,77 @@
 # Sanora UI, UX and test quality
 
-## Pages and workflow surfaces reviewed
+**Status date:** 2026-12-04  
+**Commands:** `npm test` and `npm run test:coverage`
 
-- **Public landing page** — enquiry submission now exposes a polite live status region for pending, success and error states. The mobile navigation has a persistent controlled region and announces its expanded/collapsed state.
-- **Customer activation page** — missing/expired invitation, password length, password mismatch, activation success and API failure messages are exposed through a live status region. The invitation token is removed from the address bar before submission.
-- **Project portal** — all 16 server-backed entry forms (plus the local-only site-diary filter) have associated live status regions. The site-diary filter is intentionally local and does not need a server submission message. Static checks verify unique IDs and that JavaScript ID selectors exist in the page.
-- **Offline page** — explains that project balances, approvals, documents and live site updates require reconnection, and provides a route back to the workspace.
+## Page and interaction checks
 
-## Commands
+- **Public landing page:** enquiry form has pending, success and error announcements through a polite live region; mobile navigation exposes its expanded/collapsed state.
+- **Customer activation:** missing/invalid invitation, password validation, completion and API failure feedback are exposed accessibly; invitation tokens are removed from the address bar before submission.
+- **Customer/staff portal:** all 16 server-backed forms have connected live status regions; site-diary filters are local-only. Tests also enforce unique HTML IDs, valid static JavaScript ID selectors, accessible names for every input/select/textarea and non-empty accessible names for every button.
+- **PWA/offline:** tests cover service-worker registration failure, install availability, accepted/dismissed/failed install prompts, cache isolation, API/private-request bypass and offline navigation fallback.
+- **Responsive styling:** static checks confirm responsive CSS is present. These checks do not replace real-browser visual regression or device testing.
 
-```sh
-npm test
-npm run test:coverage
-```
+## Automated test results
 
-Both commands compile TypeScript and copy the required runtime ES modules into `dist/` first. This also validates the production start artifact's shared-policy module layout. The test command runs the Node unit suite, HTTP smoke tests for API health/security headers/auth guards, and JavaScript syntax checks. The coverage command runs the same suite with Node's built-in coverage instrumentation and enforces minimum **98% line, branch and function coverage**.
+Latest verified CI run for the portal accessibility contract changes:
 
-Thresholds can be raised with `COVERAGE_LINES`, `COVERAGE_BRANCHES` and `COVERAGE_FUNCTIONS`.
+| Suite | Result |
+|---|---:|
+| Full `npm test` run | 65 passed, 0 failed |
+| `npm run test:coverage` run | 63 passed, 0 failed |
+
+The full test command includes the PostgreSQL-backed integration suite in `tests/integration/`. The coverage command currently runs the top-level `tests/*.test.ts` suite; it does not run the database integration test a second time.
 
 ## Measured coverage
 
-The CI run for the portal audit and test-hardening changes reported:
+Latest successful configured coverage gate:
 
-| Metric | Measured | Gate |
+| Metric | Measured | Minimum |
 |---|---:|---:|
-| Line coverage | 100.00% | 98% |
-| Branch coverage | 98.23% | 98% |
-| Function coverage | 100.00% | 98% |
+| Line coverage | **100.00%** | 98% |
+| Branch coverage | **98.22%** | 98% |
+| Function coverage | **99.53%** | 98% |
 
-The baseline run contained 37 distinct test cases; the new page-level contract suite adds three checks for complete form-to-status mapping, live-region announcement attributes and public/activation labels. Coverage is measured for the compiled domain modules and shared App Skeleton modules loaded by the test suite, plus the tests themselves.
+The measured set covers the compiled domain modules, shared App Skeleton modules and top-level test files loaded by the coverage harness. The threshold is enforced by `scripts/check-coverage.mjs`.
 
-## Important scope limitation
+**Scope limitation:** these values are not whole-application coverage. The Express route handlers in `src/server.ts` are exercised by PostgreSQL-backed API tests but are not instrumented in the configured coverage run. Browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are also outside this percentage. Do not describe the 98% gate as 98% coverage of the entire product.
 
-These figures are **not whole-application coverage**. The HTTP smoke tests exercise the live Express app for health/security headers and unauthenticated/invalid-session guards. They do not yet instrument the full Express route handlers in `src/server.ts` or verify database-backed workflows against a disposable PostgreSQL instance. The suite also does not execute the portal in a real browser. The landing, activation and portal UX tests include static markup/selector assertions; they are not a substitute for browser end-to-end tests. Real email/WhatsApp delivery and private object-storage permissions also need environment-backed integration checks.
+## PostgreSQL-backed workflow integration
 
-Additional route-contract tests now audit every registered Express endpoint: only the four explicitly allowlisted public routes may omit authentication, and the terminal 404/error middleware must remain after all route declarations. These are static security contracts; they do not replace database-backed role/project access and finance/scope-change integration tests.
+CI provisions a disposable PostgreSQL 16 service, applies the Prisma schema and exercises real HTTP requests against the Express app. Covered flows now include:
 
-Next quality milestones are API integration tests for role/project access and finance/scope-change decisions, followed by browser tests for the public enquiry, activation and role-based portal workflows. Do not treat this report as production-readiness certification.
+- Staff/customer authentication, project creation, customer project visibility and cross-customer isolation.
+- Customer scope-change decision, internal review, duplicate review conflict and customer-safe response shaping.
+- Customer top-up submission, finance reconciliation, duplicate payment reference rejection and posted-balance calculation.
+- Expense submission, maker self-approval rejection, independent Finance approval and separate posting, idempotency-key validation and duplicate posting conflict.
+- Purchase-order draft/submit/approval, maker-checker rejection, over-receipt rejection, partial/final receipts and quantity reconciliation.
+- Labour capture, self-approval rejection, supervisor approval, pending-ledger handoff and separate Finance posting.
+- Safety inspection visibility, checklist completion, allowed state transitions and locked passed-inspection edits.
+- Document upload permission boundaries, unsupported file-type rejection (415), site-photo/update linkage validation (400) and storage-not-configured failure (503), without making external object-storage calls.
+
+These tests use disposable records and do not call live payment or messaging providers.
+
+## HTTP status and error contracts
+
+The API contract tests verify authentication middleware on every route and ensure the terminal 404/error middleware remains last. Database-backed tests assert stable status/error pairs for representative workflows, including:
+
+- `201` for created project/workflow records.
+- `400` for invalid request data or invalid receipt/checklist input.
+- `403` for customer/staff permission failures and maker-checker violations.
+- `404` for project/customer resource isolation.
+- `409` for duplicate or invalid workflow transitions.
+- `415` for unsupported document content types where exercised.
+- `503` for unavailable configured infrastructure where exercised.
+
+The exact status is part of the API contract; UI messages should preserve the server's stable error code while presenting plain-language recovery guidance.
+
+## Remaining quality milestones
+
+1. Complete upload completion and private-download tests against a configured object store; verify real bucket policies, malware scanning and customer/staff object permissions in a configured environment.
+2. Add more negative and concurrent transition tests across inspections, top-ups, procurement and project access.
+3. Add real-browser E2E for public enquiry, customer activation, staff login, customer portal and responsive navigation. Static HTML contracts are not visual E2E.
+4. Test email/WhatsApp delivery, retries, webhooks and notification dead-letter handling in provider sandboxes.
+5. Validate mobile PWA behaviour on physical Android/iOS devices. The installable PWA is not a native Android/iOS application.
+6. Complete backup/restore drills, load/performance tests, production monitoring, security review and business/legal/accounting sign-off.
+
+Do not treat this report as a production-readiness certification or as a whole-product completion percentage.

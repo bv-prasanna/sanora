@@ -110,6 +110,12 @@ model User {
   reviewedPropertyOfferings PropertyOffering[] @relation("PropertyOfferingReviewer")
   createdPropertySchemes PropertyScheme[] @relation("PropertySchemeCreator")
   reviewedPropertySchemes PropertyScheme[] @relation("PropertySchemeReviewer")
+  createdReferralPrograms ReferralProgram[] @relation("ReferralProgramCreator")
+  reviewedReferralPrograms ReferralProgram[] @relation("ReferralProgramReviewer")
+  submittedReferrals Referral[] @relation("ReferralReferrer")
+  convertedReferrals Referral[] @relation("ReferralConverter")
+  approvedReferralRewards ReferralReward[] @relation("ReferralRewardApprover")
+  settledReferralRewards ReferralReward[] @relation("ReferralRewardSettler")
 }
 
 model Project {
@@ -816,6 +822,7 @@ model PropertyOffering {
   reviewedBy    User?                  @relation("PropertyOfferingReviewer", fields: [reviewedById], references: [id])
   units         PropertyUnit[]
   schemes       PropertyScheme[]
+  referrals     Referral[]
   @@index([status, category, city])
   @@index([createdById, createdAt])
 }
@@ -918,4 +925,106 @@ model PropertySchemeLine {
   scheme          PropertyScheme          @relation(fields: [schemeId], references: [id], onDelete: Cascade)
   @@unique([schemeId, sequence])
   @@index([schemeId, sequence])
+}
+
+enum ReferralProgramStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  ACTIVE
+  PAUSED
+  CLOSED
+}
+
+enum ReferralRewardType {
+  FIXED_AMOUNT
+  PERCENTAGE
+}
+
+enum ReferralStatus {
+  SUBMITTED
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  REJECTED
+}
+
+enum ReferralRewardStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SETTLED
+}
+
+model ReferralProgram {
+  id           String               @id @default(uuid())
+  code         String               @unique
+  name         String
+  description  String?
+  terms        String?
+  rewardType   ReferralRewardType
+  rewardValue  Decimal              @db.Decimal(14, 2)
+  currency     String               @default("INR")
+  status       ReferralProgramStatus @default(DRAFT)
+  startAt      DateTime?
+  endAt        DateTime?
+  reviewNotes  String?
+  createdById  String
+  reviewedById String?
+  reviewedAt   DateTime?
+  activatedAt  DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  createdBy    User                 @relation("ReferralProgramCreator", fields: [createdById], references: [id])
+  reviewedBy   User?                @relation("ReferralProgramReviewer", fields: [reviewedById], references: [id])
+  referrals    Referral[]
+  @@index([status, startAt, endAt])
+}
+
+model Referral {
+  id                String             @id @default(uuid())
+  programId         String
+  referrerId        String
+  propertyOfferingId String?
+  referralCode      String             @unique
+  referredName      String
+  referredEmail     String?
+  referredPhone     String?
+  status            ReferralStatus     @default(SUBMITTED)
+  staffNotes        String?
+  conversionValue   Decimal?           @db.Decimal(14, 2)
+  convertedAt       DateTime?
+  convertedById     String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  program           ReferralProgram    @relation(fields: [programId], references: [id])
+  referrer          User               @relation("ReferralReferrer", fields: [referrerId], references: [id])
+  propertyOffering  PropertyOffering?  @relation(fields: [propertyOfferingId], references: [id], onDelete: SetNull)
+  convertedBy       User?              @relation("ReferralConverter", fields: [convertedById], references: [id])
+  reward            ReferralReward?
+  @@unique([programId, referredEmail])
+  @@unique([programId, referredPhone])
+  @@index([referrerId, status, createdAt])
+  @@index([programId, status])
+}
+
+model ReferralReward {
+  id               String               @id @default(uuid())
+  referralId       String               @unique
+  amount           Decimal              @db.Decimal(14, 2)
+  currency         String               @default("INR")
+  status           ReferralRewardStatus  @default(PENDING_APPROVAL)
+  approvedById     String?
+  approvedAt       DateTime?
+  settledById      String?
+  settledAt        DateTime?
+  paymentReference String?              @unique
+  rejectionNotes   String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  referral         Referral             @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  approvedBy       User?                @relation("ReferralRewardApprover", fields: [approvedById], references: [id])
+  settledBy        User?                @relation("ReferralRewardSettler", fields: [settledById], references: [id])
+  @@index([status, createdAt])
 }

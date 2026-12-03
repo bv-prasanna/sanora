@@ -842,6 +842,7 @@
       offeringSelect.append(option);
     });
     $("#propertyUnitForm").hidden = !adminRole || draftOfferings.length === 0;
+    syncSchemeOfferingOptions(properties);
     if (!properties.length) return empty(container, currentUser?.role === "CUSTOMER" ? "No published property offerings are available right now." : "No property offerings have been created yet.");
     properties.forEach(property => {
       const card = document.createElement("article");
@@ -998,6 +999,7 @@
       const result = await api("/properties/" + encodeURIComponent(propertyId) + "/" + action, { method: "POST", body: "{}" });
       message("#propertyMessage", result.message || "Property offering updated.", "info");
       if (propertyReadRole) await loadProperties();
+      if (propertyReadRole) await loadPropertySchemes();
     } catch (error) { message("#propertyMessage", error.message, "error"); }
   }
   async function reviewProperty(propertyId) {
@@ -1009,6 +1011,247 @@
       await loadProperties();
     } catch (error) { message("#propertyMessage", error.message, "error"); }
   }
+  function schemeLineField(row, labelText, name, type, options) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "scheme-line-field";
+    const inputId = "scheme-line-" + crypto.randomUUID() + "-" + name;
+    const label = document.createElement("label");
+    label.htmlFor = inputId;
+    label.textContent = labelText;
+    let input;
+    if (options) {
+      input = document.createElement("select");
+      options.forEach(optionValue => {
+        const option = document.createElement("option");
+        option.value = optionValue;
+        option.textContent = titleCase(optionValue);
+        input.append(option);
+      });
+    } else {
+      input = document.createElement("input");
+      input.type = type;
+      if (type === "number") { input.min = "0"; input.step = "0.01"; }
+    }
+    input.id = inputId;
+    input.dataset.field = name;
+    wrapper.append(label, input);
+    row.append(wrapper);
+    return input;
+  }
+  function addSchemeLine(initial = {}) {
+    const container = $("#propertySchemeLines");
+    const row = document.createElement("div");
+    row.className = "scheme-line-row";
+    const lineLabel = schemeLineField(row, "Line label", "label", "text");
+    lineLabel.required = true;
+    const lineType = schemeLineField(row, "Payment type", "lineType", "select", ["RECURRING", "LUMP_SUM"]);
+    lineType.required = true;
+    const frequency = schemeLineField(row, "Frequency", "frequency", "select", ["MONTHLY", "WEEKLY", "QUARTERLY", "HALF_YEARLY", "YEARLY", "ONCE"]);
+    frequency.required = true;
+    const count = schemeLineField(row, "Number of instalments", "installmentCount", "number");
+    count.min = "1"; count.max = "120"; count.step = "1"; count.value = "12"; count.required = true;
+    const offset = schemeLineField(row, "Starts after (days)", "dueOffsetDays", "number");
+    offset.max = "3650"; offset.step = "1"; offset.value = "30";
+    const fixed = schemeLineField(row, "Fixed amount per instalment (₹)", "fixedAmount", "number");
+    fixed.min = "0.01"; fixed.required = true;
+    const flexible = document.createElement("div");
+    flexible.className = "scheme-flexible-fields";
+    const minInput = schemeLineField(flexible, "Minimum contribution (₹)", "minimumAmount", "number");
+    minInput.min = "0.01"; minInput.required = true;
+    const suggestedInput = schemeLineField(flexible, "Suggested contribution (₹)", "suggestedAmount", "number");
+    suggestedInput.min = "0.01";
+    const maxInput = schemeLineField(flexible, "Maximum contribution (₹)", "maximumAmount", "number");
+    maxInput.min = "0.01";
+    lineLabel.value = initial.label || "";
+    lineType.value = initial.lineType || "RECURRING";
+    frequency.value = initial.frequency || "MONTHLY";
+    count.value = String(initial.installmentCount ?? 12);
+    offset.value = String(initial.dueOffsetDays ?? 30);
+    fixed.value = initial.fixedAmount === null || initial.fixedAmount === undefined ? "" : String(initial.fixedAmount);
+    minInput.value = initial.minimumAmount === null || initial.minimumAmount === undefined ? "" : String(initial.minimumAmount);
+    suggestedInput.value = initial.suggestedAmount === null || initial.suggestedAmount === undefined ? "" : String(initial.suggestedAmount);
+    maxInput.value = initial.maximumAmount === null || initial.maximumAmount === undefined ? "" : String(initial.maximumAmount);
+    row.append(flexible);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-scheme-line";
+    remove.textContent = "Remove line";
+    remove.addEventListener("click", () => row.remove());
+    row.append(remove);
+    const sync = () => {
+      const isLump = lineType.value === "LUMP_SUM";
+      if (isLump) { frequency.value = "ONCE"; count.value = "1"; }
+      else {
+        if (frequency.value === "ONCE") frequency.value = "MONTHLY";
+      }
+      frequency.disabled = isLump;
+      count.disabled = isLump;
+      const fixedMode = $("#propertySchemePlanType").value === "FIXED";
+      fixed.closest(".scheme-line-field").hidden = !fixedMode;
+      fixed.required = fixedMode;
+      minInput.required = !fixedMode;
+      flexible.hidden = fixedMode;
+    };
+    lineType.addEventListener("change", sync);
+    $("#propertySchemePlanType").addEventListener("change", sync);
+    container.append(row);
+    sync();
+  }
+  function syncSchemeOfferingOptions(properties) {
+    const select = $("#propertySchemeOffering");
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Select approved offering";
+    select.append(placeholder);
+    properties.filter(property => ["APPROVED", "PUBLISHED"].includes(property.status)).forEach(property => {
+      const option = document.createElement("option");
+      option.value = property.id;
+      option.textContent = property.code + " · " + property.name;
+      select.append(option);
+    });
+    $("#propertySchemeCreateForm").hidden = !["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role) || select.options.length <= 1;
+  }
+  async function loadPropertySchemes() {
+    const result = await api("/property-schemes");
+    renderPropertySchemes(result.schemes || []);
+  }
+  function renderPropertySchemes(schemes) {
+    const container = $("#propertySchemeList");
+    container.replaceChildren();
+    setText("#propertySchemeCount", schemes.length + " PLANS");
+    if (!schemes.length) return empty(container, currentUser?.role === "CUSTOMER" ? "No published payment plans are available right now." : "No property payment plans have been configured yet.");
+    const reviewerRole = ["SUPER_ADMIN", "DIRECTOR"].includes(currentUser?.role);
+    const adminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
+    schemes.forEach(scheme => {
+      const card = document.createElement("article");
+      card.className = "property-card";
+      const head = document.createElement("div");
+      head.className = "property-card-head";
+      const title = document.createElement("h4");
+      title.textContent = scheme.name;
+      const status = document.createElement("span");
+      status.className = "property-status";
+      status.dataset.status = scheme.status;
+      status.textContent = titleCase(scheme.status);
+      head.append(title, status);
+      const meta = document.createElement("p");
+      meta.className = "property-meta";
+      meta.textContent = [scheme.code, scheme.offering?.name, scheme.offering?.city, titleCase(scheme.planType)].filter(Boolean).join(" · ");
+      const total = document.createElement("p");
+      total.className = "property-unit-summary";
+      total.textContent = "Total property price: " + money(scheme.totalPrice);
+      card.append(head, meta, total);
+      if (scheme.description) {
+        const description = document.createElement("p");
+        description.className = "property-description";
+        description.textContent = scheme.description;
+        card.append(description);
+      }
+      const lines = document.createElement("div");
+      lines.className = "scheme-published-lines";
+      (scheme.lines || []).forEach(line => {
+        const item = document.createElement("div");
+        item.className = "scheme-published-line";
+        const label = document.createElement("strong");
+        label.textContent = line.sequence + ". " + line.label;
+        const detail = document.createElement("span");
+        const amount = scheme.planType === "FIXED"
+          ? money(line.fixedAmount) + " each"
+          : "Min " + money(line.minimumAmount) + (line.suggestedAmount ? " · Suggested " + money(line.suggestedAmount) : "") + (line.maximumAmount ? " · Max " + money(line.maximumAmount) : "");
+        detail.textContent = titleCase(line.lineType) + " · " + titleCase(line.frequency) + " · " + line.installmentCount + " instalment(s) · " + amount;
+        item.append(label, detail);
+        lines.append(item);
+      });
+      card.append(lines);
+      const actions = document.createElement("div");
+      actions.className = "property-actions";
+      if (adminRole && ["DRAFT", "REJECTED"].includes(scheme.status)) {
+        actions.append(propertyActionButton("Edit plan", () => editPropertyScheme(scheme)));
+        actions.append(propertySchemeActionButton("Submit for review", scheme.id, "submit"));
+      }
+      if (reviewerRole && scheme.status === "IN_REVIEW") {
+        actions.append(propertySchemeReviewButton(scheme.id, "APPROVE"));
+        actions.append(propertySchemeRejectForm(scheme.id));
+      }
+      if (reviewerRole && scheme.status === "APPROVED") actions.append(propertySchemeActionButton("Publish payment plan", scheme.id, "publish"));
+      if (actions.childElementCount) card.append(actions);
+      container.append(card);
+    });
+  }
+  function editPropertyScheme(scheme) {
+    const form = $("#propertySchemeCreateForm");
+    form.dataset.editId = scheme.id;
+    $("#propertySchemeOffering").value = scheme.offeringId;
+    $("#propertySchemeOffering").disabled = true;
+    $("#propertySchemeCode").value = scheme.code;
+    $("#propertySchemeCode").disabled = true;
+    $("#propertySchemeName").value = scheme.name;
+    $("#propertySchemePlanType").value = scheme.planType;
+    $("#propertySchemeTotalPrice").value = scheme.totalPrice;
+    $("#propertySchemeDescription").value = scheme.description || "";
+    $("#propertySchemeLines").replaceChildren();
+    scheme.lines.forEach(line => addSchemeLine(line));
+    $("#propertySchemeSubmit").textContent = "Update scheme draft";
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function propertySchemeActionButton(label, schemeId, action) {
+    return propertyActionButton(label, async () => {
+      try {
+        const result = await api("/property-schemes/" + encodeURIComponent(schemeId) + "/" + action, { method: "POST", body: "{}" });
+        message("#propertySchemeMessage", result.message || "Payment plan updated.", "info");
+        await loadPropertySchemes();
+      } catch (error) { message("#propertySchemeMessage", error.message, "error"); }
+    });
+  }
+  function propertySchemeReviewButton(schemeId, decision) {
+    return propertyActionButton("Approve plan", async () => {
+      try {
+        const result = await api("/property-schemes/" + encodeURIComponent(schemeId) + "/review", {
+          method: "POST", body: JSON.stringify({ decision })
+        });
+        message("#propertySchemeMessage", result.message || "Payment plan approved.", "info");
+        await loadPropertySchemes();
+      } catch (error) { message("#propertySchemeMessage", error.message, "error"); }
+    });
+  }
+  function propertySchemeRejectForm(schemeId) {
+    const form = document.createElement("form");
+    form.className = "property-reject-form";
+    const label = document.createElement("label");
+    label.htmlFor = "property-scheme-rejection-" + schemeId;
+    label.textContent = "Reason to return";
+    const notes = document.createElement("textarea");
+    notes.id = label.htmlFor;
+    notes.name = "notes";
+    notes.required = true;
+    notes.minLength = 3;
+    notes.maxLength = 1000;
+    notes.rows = 2;
+    notes.placeholder = "Explain what needs to be corrected";
+    const button = document.createElement("button");
+    button.type = "submit";
+    button.textContent = "Return plan for correction";
+    form.append(label, notes, button);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      button.disabled = true;
+      button.textContent = "Submitting…";
+      try {
+        const result = await api("/property-schemes/" + encodeURIComponent(schemeId) + "/review", {
+          method: "POST", body: JSON.stringify({ decision: "REJECT", notes: notes.value.trim() })
+        });
+        message("#propertySchemeMessage", result.message || "Payment plan returned for correction.", "info");
+        await loadPropertySchemes();
+      } catch (error) {
+        message("#propertySchemeMessage", error.message, "error");
+        button.disabled = false;
+        button.textContent = "Return plan for correction";
+      }
+    });
+    return form;
+  }
+
   async function enterWorkspace() {
     show("dashboard");
     document.body.classList.toggle("front-desk-mode", currentUser?.role === "FRONT_DESK");
@@ -1042,6 +1285,8 @@
     const propertyReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "SALES", "FRONT_DESK", "SITE_ENGINEER", "PROCUREMENT", "FINANCE", "AUDITOR", "CUSTOMER"].includes(currentUser?.role);
     $("#propertyNavLink").hidden = !propertyReadRole;
     $("#propertyInventory").hidden = !propertyReadRole;
+    $("#propertySchemeNavLink").hidden = !propertyReadRole;
+    $("#propertySchemes").hidden = !propertyReadRole;
     const propertyAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
     $("#propertyCreateForm").hidden = !propertyAdminRole;
     $("#propertyUnitForm").hidden = !propertyAdminRole;
@@ -1471,6 +1716,73 @@
   $("#siteDiaryFilters").addEventListener("reset", () => {
     window.setTimeout(() => renderSiteUpdates(currentSiteUpdates).catch(error => empty($("#siteUpdateList"), error.message)), 0);
   });
+  $("#addSchemeLineButton").addEventListener("click", () => addSchemeLine());
+  $("#propertySchemePlanType").addEventListener("change", () => {
+    document.querySelectorAll("#propertySchemeLines .scheme-line-row").forEach(row => {
+      const fixed = row.querySelector('[data-field="fixedAmount"]');
+      const flexible = row.querySelector(".scheme-flexible-fields");
+      const fixedMode = $("#propertySchemePlanType").value === "FIXED";
+      fixed.closest(".scheme-line-field").hidden = !fixedMode;
+      fixed.required = fixedMode;
+      row.querySelector('[data-field="minimumAmount"]').required = !fixedMode;
+      flexible.hidden = fixedMode;
+    });
+  });
+  $("#propertySchemeCreateForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const numberOrUndefined = value => String(value || "").trim() === "" ? undefined : Number(value);
+    const planType = String(form.get("planType"));
+    const lines = [...$("#propertySchemeLines").querySelectorAll(".scheme-line-row")].map((row, index) => {
+      const value = name => row.querySelector('[data-field="' + name + '"]').value;
+      const lineType = value("lineType");
+      const line = {
+        sequence: index + 1, label: value("label"), lineType,
+        frequency: lineType === "LUMP_SUM" ? "ONCE" : value("frequency"),
+        installmentCount: lineType === "LUMP_SUM" ? 1 : Number(value("installmentCount")),
+        dueOffsetDays: Number(value("dueOffsetDays") || 0)
+      };
+      if (planType === "FIXED") line.fixedAmount = numberOrUndefined(value("fixedAmount"));
+      else {
+        line.minimumAmount = numberOrUndefined(value("minimumAmount"));
+        line.suggestedAmount = numberOrUndefined(value("suggestedAmount"));
+        line.maximumAmount = numberOrUndefined(value("maximumAmount"));
+      }
+      return line;
+    });
+    const offeringId = String(form.get("offeringId") || "");
+    const editId = formElement.dataset.editId;
+    if (!editId && !offeringId) return message("#propertySchemeMessage", "Select an approved property offering.", "error");
+    if (!lines.length) return message("#propertySchemeMessage", "Add at least one payment schedule line.", "error");
+    const button = $("#propertySchemeSubmit");
+    button.disabled = true; button.textContent = editId ? "Updating plan…" : "Saving plan…";
+    const payload = {
+      name: form.get("name"), description: form.get("description") || undefined,
+      planType, totalPrice: Number(form.get("totalPrice")), lines
+    };
+    if (!editId) payload.code = form.get("code");
+    try {
+      const result = await api(editId ? "/property-schemes/" + encodeURIComponent(editId) : "/properties/" + encodeURIComponent(offeringId) + "/schemes", {
+        method: editId ? "PATCH" : "POST",
+        body: JSON.stringify(payload)
+      });
+      message("#propertySchemeMessage", result.message || "Payment plan draft saved.", "info");
+      delete formElement.dataset.editId;
+      $("#propertySchemeOffering").disabled = false;
+      $("#propertySchemeCode").disabled = false;
+      formElement.reset();
+      $("#propertySchemeLines").replaceChildren();
+      addSchemeLine();
+      button.textContent = "Save scheme draft";
+      await loadPropertySchemes();
+    } catch (error) {
+      message("#propertySchemeMessage", error.message, "error");
+      button.textContent = editId ? "Update scheme draft" : "Save scheme draft";
+    }
+    finally { button.disabled = false; }
+  });
+  addSchemeLine();
   $("#propertyCreateForm").addEventListener("submit", async event => {
     event.preventDefault();
     const formElement = event.currentTarget;

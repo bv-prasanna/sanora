@@ -5,7 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
@@ -292,6 +292,9 @@ app.post("/api/properties/:id/review", authenticate, allow(...propertyReviewerRo
   const body = z.object({ decision: z.enum(["APPROVE", "REJECT"]), notes: z.string().trim().min(3).max(1000).optional() }).superRefine((value, ctx) => {
     if (value.decision === "REJECT" && !value.notes) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a property offering.", path: ["notes"] });
   }).parse(req.body);
+  const current = await prisma.propertyOffering.findUnique({ where: { id }, select: { id: true, createdById: true, status: true } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+  if (current.createdById === req.user!.id) return res.status(403).json({ error: { code: "PROPERTY_MAKER_CANNOT_REVIEW", message: "The person who created this property offering cannot review it." } });
   const status = body.decision === "APPROVE" ? PropertyOfferingStatus.APPROVED : PropertyOfferingStatus.REJECTED;
   const result = await prisma.$transaction(async tx => {
     const updated = await tx.propertyOffering.updateMany({
@@ -375,6 +378,178 @@ app.post("/api/property-units/:id/status", authenticate, allow(...propertyAdminR
   if (!result.count) return res.status(409).json({ error: { code: "PROPERTY_UNIT_CHANGED", message: "This unit was updated by another user. Refresh before trying again." } });
   const unit = await prisma.propertyUnit.findUniqueOrThrow({ where: { id } });
   return res.json({ unit, message: "Property unit status updated." });
+}));
+
+const propertySchemeLineSchema = z.object({
+  sequence: z.number().int().min(1).max(100),
+  label: z.string().trim().min(2).max(120),
+  lineType: z.nativeEnum(PropertySchemeLineType),
+  frequency: z.nativeEnum(PropertySchemeFrequency),
+  installmentCount: z.number().int().min(1).max(120),
+  dueOffsetDays: z.number().int().min(0).max(3650).default(0),
+  fixedAmount: z.number().positive().max(100000000000).optional(),
+  minimumAmount: z.number().positive().max(100000000000).optional(),
+  suggestedAmount: z.number().positive().max(100000000000).optional(),
+  maximumAmount: z.number().positive().max(100000000000).optional(),
+  notes: z.string().trim().max(500).optional()
+});
+const propertySchemeFieldsSchema = z.object({
+  code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
+  name: z.string().trim().min(3).max(160),
+  description: z.string().trim().max(2000).optional(),
+  planType: z.nativeEnum(PropertySchemePlanType),
+  totalPrice: z.number().positive().max(100000000000),
+  lines: z.array(propertySchemeLineSchema).min(1).max(50)
+});
+const validatePropertyScheme = (value: z.infer<typeof propertySchemeFieldsSchema>, ctx: z.RefinementCtx) => {
+  const sequences = value.lines.map(line => line.sequence);
+  if (new Set(sequences).size !== sequences.length) ctx.addIssue({ code: "custom", message: "Schedule line sequence numbers must be unique.", path: ["lines"] });
+  let fixedTotal = new Prisma.Decimal(0);
+  value.lines.forEach((line, index) => {
+    if (line.lineType === PropertySchemeLineType.LUMP_SUM && (line.frequency !== PropertySchemeFrequency.ONCE || line.installmentCount !== 1)) {
+      ctx.addIssue({ code: "custom", message: "A lump-sum line must be a single ONCE payment.", path: ["lines", index, "frequency"] });
+    }
+    if (line.lineType === PropertySchemeLineType.RECURRING && line.frequency === PropertySchemeFrequency.ONCE) {
+      ctx.addIssue({ code: "custom", message: "A recurring line must use a recurring frequency.", path: ["lines", index, "frequency"] });
+    }
+    if (value.planType === PropertySchemePlanType.FIXED) {
+      if (line.fixedAmount === undefined || line.minimumAmount !== undefined || line.suggestedAmount !== undefined || line.maximumAmount !== undefined) {
+        ctx.addIssue({ code: "custom", message: "Fixed plans require a fixed amount and cannot use flexible amount bounds.", path: ["lines", index, "fixedAmount"] });
+      } else {
+        fixedTotal = fixedTotal.add(new Prisma.Decimal(line.fixedAmount).mul(line.installmentCount));
+      }
+    } else {
+      if (line.fixedAmount !== undefined || line.minimumAmount === undefined) ctx.addIssue({ code: "custom", message: "Flexible plans require a minimum amount and cannot set a fixed amount.", path: ["lines", index, "minimumAmount"] });
+      if (line.suggestedAmount !== undefined && line.minimumAmount !== undefined && line.suggestedAmount < line.minimumAmount) ctx.addIssue({ code: "custom", message: "Suggested amount cannot be below the minimum amount.", path: ["lines", index, "suggestedAmount"] });
+      if (line.maximumAmount !== undefined && line.minimumAmount !== undefined && line.maximumAmount < line.minimumAmount) ctx.addIssue({ code: "custom", message: "Maximum amount cannot be below the minimum amount.", path: ["lines", index, "maximumAmount"] });
+      if (line.maximumAmount !== undefined && line.suggestedAmount !== undefined && line.maximumAmount < line.suggestedAmount) ctx.addIssue({ code: "custom", message: "Maximum amount cannot be below the suggested amount.", path: ["lines", index, "maximumAmount"] });
+    }
+  });
+  if (value.planType === PropertySchemePlanType.FIXED && !fixedTotal.equals(new Prisma.Decimal(value.totalPrice))) {
+    ctx.addIssue({ code: "custom", message: "Fixed schedule amounts multiplied by their installment counts must equal the total property price.", path: ["totalPrice"] });
+  }
+};
+const propertySchemeCreateSchema = propertySchemeFieldsSchema.superRefine(validatePropertyScheme);
+const propertySchemeUpdateSchema = propertySchemeFieldsSchema.omit({ code: true }).superRefine((value, ctx) => validatePropertyScheme({ ...value, code: "UPDATE" }, ctx));
+
+app.get("/api/property-schemes", authenticate, asyncRoute(async (req, res) => {
+  if (!propertyReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "PROPERTY_ACCESS_DENIED", message: "You do not have permission to view property schemes." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const schemes = await prisma.propertyScheme.findMany({
+    where: customerView ? { status: PropertySchemeStatus.PUBLISHED, offering: { is: { status: PropertyOfferingStatus.PUBLISHED } } } : undefined,
+    orderBy: { updatedAt: "desc" },
+    include: { lines: { orderBy: { sequence: "asc" } }, offering: { select: { id: true, code: true, name: true, category: true, city: true, state: true, status: true } } }
+  });
+  return res.json({ schemes });
+}));
+
+app.get("/api/property-schemes/:id", authenticate, asyncRoute(async (req, res) => {
+  if (!propertyReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "PROPERTY_ACCESS_DENIED", message: "You do not have permission to view property schemes." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const scheme = await prisma.propertyScheme.findFirst({
+    where: { id: routeParam(req, "id"), ...(customerView ? { status: PropertySchemeStatus.PUBLISHED, offering: { status: PropertyOfferingStatus.PUBLISHED } } : {}) },
+    include: { lines: { orderBy: { sequence: "asc" } }, offering: { select: { id: true, code: true, name: true, category: true, city: true, state: true, status: true } } }
+  });
+  if (!scheme) return res.status(404).json({ error: { code: "PROPERTY_SCHEME_NOT_FOUND", message: "Property scheme was not found." } });
+  return res.json({ scheme });
+}));
+
+app.post("/api/properties/:id/schemes", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const offeringId = routeParam(req, "id");
+  const body = propertySchemeCreateSchema.parse(req.body);
+  const offering = await prisma.propertyOffering.findUnique({ where: { id: offeringId }, select: { id: true, status: true } });
+  if (!offering) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+  if (offering.status !== PropertyOfferingStatus.APPROVED && offering.status !== PropertyOfferingStatus.PUBLISHED) return res.status(409).json({ error: { code: "PROPERTY_NOT_APPROVED", message: "A scheme can be configured only for an approved property offering." } });
+  const scheme = await prisma.$transaction(async tx => {
+    const created = await tx.propertyScheme.create({
+      data: {
+        offeringId, code: body.code, name: body.name, description: body.description,
+        planType: body.planType, totalPrice: new Prisma.Decimal(body.totalPrice), createdById: req.user!.id,
+        lines: { create: body.lines.map(line => ({ ...line, fixedAmount: line.fixedAmount === undefined ? undefined : new Prisma.Decimal(line.fixedAmount), minimumAmount: line.minimumAmount === undefined ? undefined : new Prisma.Decimal(line.minimumAmount), suggestedAmount: line.suggestedAmount === undefined ? undefined : new Prisma.Decimal(line.suggestedAmount), maximumAmount: line.maximumAmount === undefined ? undefined : new Prisma.Decimal(line.maximumAmount) })) }
+      },
+      include: { lines: { orderBy: { sequence: "asc" } } }
+    });
+    await audit(tx, req.user!.id, "PROPERTY_SCHEME_CREATED", "PropertyScheme", created.id, { offeringId, code: created.code, planType: created.planType });
+    return created;
+  });
+  return res.status(201).json({ scheme, message: "Property payment-plan template created as a draft. No payment has been collected." });
+}));
+
+app.patch("/api/property-schemes/:id", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = propertySchemeUpdateSchema.parse(req.body);
+  const current = await prisma.propertyScheme.findUnique({ where: { id }, select: { id: true, status: true } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_SCHEME_NOT_FOUND", message: "Property scheme was not found." } });
+  if (current.status !== PropertySchemeStatus.DRAFT && current.status !== PropertySchemeStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_SCHEME_LOCKED", message: "Only draft or rejected schemes can be edited." } });
+  const scheme = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyScheme.updateMany({
+      where: { id, status: { in: [PropertySchemeStatus.DRAFT, PropertySchemeStatus.REJECTED] } },
+      data: { name: body.name, description: body.description, planType: body.planType, totalPrice: new Prisma.Decimal(body.totalPrice) }
+    });
+    if (!updated.count) throw Object.assign(new Error("This scheme was updated by another user. Refresh before editing."), { status: 409, code: "PROPERTY_SCHEME_CHANGED" });
+    await tx.propertySchemeLine.deleteMany({ where: { schemeId: id } });
+    await tx.propertySchemeLine.createMany({
+      data: body.lines.map(line => ({
+        schemeId: id, ...line,
+        fixedAmount: line.fixedAmount === undefined ? null : new Prisma.Decimal(line.fixedAmount),
+        minimumAmount: line.minimumAmount === undefined ? null : new Prisma.Decimal(line.minimumAmount),
+        suggestedAmount: line.suggestedAmount === undefined ? null : new Prisma.Decimal(line.suggestedAmount),
+        maximumAmount: line.maximumAmount === undefined ? null : new Prisma.Decimal(line.maximumAmount)
+      }))
+    });
+    await audit(tx, req.user!.id, "PROPERTY_SCHEME_UPDATED", "PropertyScheme", id, { planType: body.planType, lineCount: body.lines.length });
+    return tx.propertyScheme.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { sequence: "asc" } } } });
+  });
+  return res.json({ scheme, message: "Property payment-plan template updated." });
+}));
+
+app.post("/api/property-schemes/:id/submit", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const scheme = await prisma.propertyScheme.findUnique({ where: { id }, include: { offering: { select: { status: true } } } });
+  if (!scheme) return res.status(404).json({ error: { code: "PROPERTY_SCHEME_NOT_FOUND", message: "Property scheme was not found." } });
+  if (scheme.offering.status !== PropertyOfferingStatus.APPROVED && scheme.offering.status !== PropertyOfferingStatus.PUBLISHED) return res.status(409).json({ error: { code: "PROPERTY_NOT_APPROVED", message: "The property offering must be approved before scheme review." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyScheme.updateMany({ where: { id, status: { in: [PropertySchemeStatus.DRAFT, PropertySchemeStatus.REJECTED] } }, data: { status: PropertySchemeStatus.IN_REVIEW, reviewNotes: null, reviewedById: null, reviewedAt: null } });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_SCHEME_SUBMITTED", "PropertyScheme", id, {});
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "PROPERTY_SCHEME_INVALID_TRANSITION", message: "Only draft or rejected schemes can be submitted for review." } });
+  const saved = await prisma.propertyScheme.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { sequence: "asc" } } } });
+  return res.json({ scheme: saved, message: "Property payment-plan template submitted for review." });
+}));
+
+app.post("/api/property-schemes/:id/review", authenticate, allow(...propertyReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ decision: z.enum(["APPROVE", "REJECT"]), notes: z.string().trim().min(3).max(1000).optional() }).superRefine((value, ctx) => {
+    if (value.decision === "REJECT" && !value.notes) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a property scheme.", path: ["notes"] });
+  }).parse(req.body);
+  const current = await prisma.propertyScheme.findUnique({ where: { id }, select: { id: true, createdById: true } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_SCHEME_NOT_FOUND", message: "Property scheme was not found." } });
+  if (current.createdById === req.user!.id) return res.status(403).json({ error: { code: "PROPERTY_SCHEME_MAKER_CANNOT_REVIEW", message: "The person who created this property scheme cannot review it." } });
+  const status = body.decision === "APPROVE" ? PropertySchemeStatus.APPROVED : PropertySchemeStatus.REJECTED;
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyScheme.updateMany({ where: { id, status: PropertySchemeStatus.IN_REVIEW }, data: { status, reviewNotes: body.notes, reviewedById: req.user!.id, reviewedAt: new Date() } });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_SCHEME_REVIEWED", "PropertyScheme", id, { decision: body.decision, notes: body.notes });
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "PROPERTY_SCHEME_NOT_AWAITING_REVIEW", message: "Only schemes awaiting review can be reviewed." } });
+  const saved = await prisma.propertyScheme.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { sequence: "asc" } } } });
+  return res.json({ scheme: saved, message: body.decision === "APPROVE" ? "Property scheme approved." : "Property scheme returned for correction." });
+}));
+
+app.post("/api/property-schemes/:id/publish", authenticate, allow(...propertyReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const scheme = await prisma.propertyScheme.findUnique({ where: { id }, include: { offering: { select: { status: true } } } });
+  if (!scheme) return res.status(404).json({ error: { code: "PROPERTY_SCHEME_NOT_FOUND", message: "Property scheme was not found." } });
+  if (scheme.offering.status !== PropertyOfferingStatus.PUBLISHED) return res.status(409).json({ error: { code: "PROPERTY_NOT_PUBLISHED", message: "Publish the property offering before publishing its payment scheme." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyScheme.updateMany({ where: { id, status: PropertySchemeStatus.APPROVED }, data: { status: PropertySchemeStatus.PUBLISHED, publishedAt: new Date() } });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_SCHEME_PUBLISHED", "PropertyScheme", id, {});
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "PROPERTY_SCHEME_NOT_APPROVED", message: "Only approved property schemes can be published." } });
+  const saved = await prisma.propertyScheme.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { sequence: "asc" } } } });
+  return res.json({ scheme: saved, message: "Property payment plan published for customer viewing." });
 }));
 
 app.get("/api/projects", authenticate, asyncRoute(async (req, res) => {

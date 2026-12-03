@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 async function portalFiles() {
   const [html, js, css] = await Promise.all([
@@ -31,7 +33,8 @@ test("all portal data-entry forms have a connected accessible status region", as
     scopeChangeForm: "scopeChangeMessage",
     documentUploadForm: "documentUploadMessage",
     propertyCreateForm: "propertyMessage",
-    propertyUnitForm: "propertyUnitMessage"
+    propertyUnitForm: "propertyUnitMessage",
+    propertySchemeCreateForm: "propertySchemeMessage"
   };
   for (const [formId, messageId] of Object.entries(formFeedback)) {
     assert.match(html, new RegExp('<form[^>]*id="' + formId + '"'), formId + " exists");
@@ -55,7 +58,7 @@ test("portal feedback helper writes plain text and status regions cover operatio
   const { html, js, css } = await portalFiles();
   assert.match(js, /node\.textContent = value \|\| ""/);
   assert.match(js, /node\.dataset\.kind = kind/);
-  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage", "propertyMessage", "propertyUnitMessage"]) {
+  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage", "propertyMessage", "propertyUnitMessage", "propertySchemeMessage"]) {
     assert.match(html, new RegExp('id="' + id + '"[^>]*role="status"[^>]*aria-live="polite"'));
   }
   assert.match(css, /@media/);
@@ -81,4 +84,8 @@ test("every portal button has a non-empty accessible name", async () => {
   const accessibleNames = buttons.map(match => match[2].replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#\d+;|&[a-z]+;/gi, " ").trim());
   assert.equal(accessibleNames.length, buttons.length);
   assert.ok(accessibleNames.every(name => name.length > 0), "icon-only and action buttons must expose an accessible name");
+});
+
+test("portal runtime JavaScript parses before browser execution", async () => {
+  execFileSync(process.execPath, ["--check", fileURLToPath(new URL("../portal.js", import.meta.url))], { stdio: "pipe" });
 });

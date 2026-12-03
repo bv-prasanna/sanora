@@ -826,6 +826,148 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.deepEqual(customerPropertyData.properties[0]?.units.map(unit => unit.unitNumber), ["A-102"]);
     assert.ok(customerPropertyData.properties[0]?.units.every(unit => unit.status === "AVAILABLE"));
 
+    const customerSchemeCreate = await request("/api/properties/" + propertyId + "/schemes", {
+      method: "POST", headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ code: "CUST-SCHEME-" + suffix, name: "Customer scheme attempt", planType: "FIXED", totalPrice: 1000, lines: [] })
+    });
+    assert.equal(customerSchemeCreate.status, 403);
+
+    const invalidFixedScheme = await request("/api/properties/" + propertyId + "/schemes", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        code: "FIXED-BAD-" + suffix, name: "Invalid fixed schedule", planType: "FIXED", totalPrice: 6500000,
+        lines: [{ sequence: 1, label: "Monthly", lineType: "RECURRING", frequency: "MONTHLY", installmentCount: 10, fixedAmount: 500000 }]
+      })
+    });
+    assert.equal(invalidFixedScheme.status, 400);
+    assert.equal((await invalidFixedScheme.json() as { error: { code: string } }).error.code, "VALIDATION_ERROR");
+
+    const invalidFlexibleScheme = await request("/api/properties/" + propertyId + "/schemes", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        code: "FLEX-BAD-" + suffix, name: "Invalid flexible schedule", planType: "FLEXIBLE", totalPrice: 6500000,
+        lines: [{ sequence: 1, label: "Monthly contribution", lineType: "RECURRING", frequency: "MONTHLY", installmentCount: 12, minimumAmount: 300000, suggestedAmount: 200000, maximumAmount: 500000 }]
+      })
+    });
+    assert.equal(invalidFlexibleScheme.status, 400);
+
+    const fixedSchemeCreate = await request("/api/properties/" + propertyId + "/schemes", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        code: "FIXED-" + suffix, name: "Fixed monthly and lump-sum plan",
+        description: "Fixed instalment schedule for integration validation.", planType: "FIXED", totalPrice: 6500000,
+        lines: [
+          { sequence: 1, label: "Monthly instalments", lineType: "RECURRING", frequency: "MONTHLY", installmentCount: 10, dueOffsetDays: 30, fixedAmount: 500000 },
+          { sequence: 2, label: "Final lump sum", lineType: "LUMP_SUM", frequency: "ONCE", installmentCount: 1, dueOffsetDays: 330, fixedAmount: 1500000 }
+        ]
+      })
+    });
+    assert.equal(fixedSchemeCreate.status, 201);
+    const fixedScheme = await fixedSchemeCreate.json() as { scheme: { id: string; status: string; planType: string; lines: Array<{ sequence: number; fixedAmount: string | number }> } };
+    assert.equal(fixedScheme.scheme.status, "DRAFT");
+    assert.equal(fixedScheme.scheme.planType, "FIXED");
+    assert.equal(fixedScheme.scheme.lines.length, 2);
+    assert.deepEqual(fixedScheme.scheme.lines.map(line => line.sequence), [1, 2]);
+    assert.equal(fixedScheme.scheme.lines.reduce((sum, line) => sum + Number(line.fixedAmount), 0), 6500000);
+
+    const flexibleSchemeCreate = await request("/api/properties/" + propertyId + "/schemes", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        code: "FLEX-" + suffix, name: "Flexible contribution plan",
+        description: "Flexible recurring contributions with a final lump sum.", planType: "FLEXIBLE", totalPrice: 6500000,
+        lines: [
+          { sequence: 1, label: "Monthly contribution", lineType: "RECURRING", frequency: "MONTHLY", installmentCount: 12, dueOffsetDays: 30, minimumAmount: 100000, suggestedAmount: 300000, maximumAmount: 500000 },
+          { sequence: 2, label: "Optional lump sum", lineType: "LUMP_SUM", frequency: "ONCE", installmentCount: 1, dueOffsetDays: 365, minimumAmount: 500000, suggestedAmount: 1000000, maximumAmount: 2000000 }
+        ]
+      })
+    });
+    assert.equal(flexibleSchemeCreate.status, 201);
+    const flexibleScheme = await flexibleSchemeCreate.json() as { scheme: { id: string; status: string; planType: string; lines: Array<{ minimumAmount: string | number; suggestedAmount: string | number }> } };
+    assert.equal(flexibleScheme.scheme.planType, "FLEXIBLE");
+    assert.equal(flexibleScheme.scheme.lines.length, 2);
+    assert.equal(Number(flexibleScheme.scheme.lines[0]?.minimumAmount), 100000);
+
+    const customerDraftSchemes = await request("/api/property-schemes", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerDraftSchemes.status, 200);
+    assert.equal((await customerDraftSchemes.json() as { schemes: unknown[] }).schemes.length, 0);
+
+    const fixedSchemeSubmit = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(fixedSchemeSubmit.status, 200);
+    assert.equal((await fixedSchemeSubmit.json() as { scheme: { status: string } }).scheme.status, "IN_REVIEW");
+
+    const lockedSchemeEdit = await request("/api/property-schemes/" + fixedScheme.scheme.id, {
+      method: "PATCH", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        name: "Changed after submission", planType: "FIXED", totalPrice: 6500000,
+        lines: [{ sequence: 1, label: "Full amount", lineType: "LUMP_SUM", frequency: "ONCE", installmentCount: 1, fixedAmount: 6500000 }]
+      })
+    });
+    assert.equal(lockedSchemeEdit.status, 409);
+
+    const financeSchemeReview = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token },
+      body: JSON.stringify({ decision: "APPROVE" })
+    });
+    assert.equal(financeSchemeReview.status, 403);
+
+    const missingSchemeRejectionReason = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "REJECT" })
+    });
+    assert.equal(missingSchemeRejectionReason.status, 400);
+
+    const fixedSchemeReview = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "APPROVE", notes: "Fixed plan arithmetic and schedule reviewed." })
+    });
+    assert.equal(fixedSchemeReview.status, 200);
+    assert.equal((await fixedSchemeReview.json() as { scheme: { status: string } }).scheme.status, "APPROVED");
+
+    const fixedSchemePublish = await request("/api/property-schemes/" + fixedScheme.scheme.id + "/publish", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(fixedSchemePublish.status, 200);
+    assert.equal((await fixedSchemePublish.json() as { scheme: { status: string } }).scheme.status, "PUBLISHED");
+
+    const flexibleSchemeSubmit = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(flexibleSchemeSubmit.status, 200);
+
+    const flexibleSchemeReject = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "REJECT", notes: "Please clarify the flexible contribution bounds." })
+    });
+    assert.equal(flexibleSchemeReject.status, 200);
+    assert.equal((await flexibleSchemeReject.json() as { scheme: { status: string } }).scheme.status, "REJECTED");
+
+    const flexibleSchemeResubmit = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(flexibleSchemeResubmit.status, 200);
+    const flexibleSchemeApprove = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "APPROVE", notes: "Flexible plan limits reviewed." })
+    });
+    assert.equal(flexibleSchemeApprove.status, 200);
+    const flexibleSchemePublish = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/publish", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(flexibleSchemePublish.status, 200);
+
+    const customerPublishedSchemes = await request("/api/property-schemes", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerPublishedSchemes.status, 200);
+    const publishedSchemeData = await customerPublishedSchemes.json() as { schemes: Array<{ id: string; planType: string; lines: Array<{ sequence: number }> }> };
+    assert.equal(publishedSchemeData.schemes.length, 2);
+    assert.deepEqual(publishedSchemeData.schemes.map(scheme => scheme.id).sort(), [fixedScheme.scheme.id, flexibleScheme.scheme.id].sort());
+    assert.ok(publishedSchemeData.schemes.every(scheme => scheme.lines.length === 2));
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });

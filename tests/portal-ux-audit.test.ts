@@ -58,3 +58,33 @@ test("portal feedback helper writes plain text and status regions cover operatio
   }
   assert.match(css, /@media/);
 });
+
+
+test("every portal input, select and textarea has an accessible name", async () => {
+  const { html } = await portalFiles();
+  const controls = [...html.matchAll(/<(input|select|textarea)\\b([^>]*)>/gi)];
+  const failures: string[] = [];
+  for (const match of controls) {
+    const attrs = match[2] || "";
+    const id = attrs.match(/\\bid="([^"]+)"/)?.[1];
+    if (!id) {
+      failures.push(match[0] + " has no stable id");
+      continue;
+    }
+    const hasAriaName = /\\baria-label=|\\baria-labelledby=/.test(attrs);
+    const hasLabel = new RegExp('<label[^>]*for="' + id + '"').test(html);
+    if (!hasAriaName && !hasLabel) failures.push(id + " has no associated label or ARIA name");
+  }
+  assert.deepEqual(failures, [], "all portal form controls must be labelled");
+});
+
+test("every portal button has a non-empty accessible name", async () => {
+  const { html } = await portalFiles();
+  const buttons = [...html.matchAll(/<button\\b([^>]*)>([\\s\\S]*?)<\\/button>/gi)];
+  const failures = buttons.filter(match => {
+    const attrs = match[1] || "";
+    const content = (match[2] || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#\\d+;|&[a-z]+;/gi, " ").trim();
+    return !/\\baria-label=|\\btitle=/.test(attrs) && !content;
+  }).map(match => match[0]);
+  assert.deepEqual(failures, [], "icon-only and action buttons must expose an accessible name");
+});

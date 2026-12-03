@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateWeightedProgress } from "../src/domain/weighted-progress";
+import { calculateWeightedProgress } from "../dist/src/domain/weighted-progress.js";
 
 test("weights physical progress by task importance", () => {
   assert.equal(calculateWeightedProgress([

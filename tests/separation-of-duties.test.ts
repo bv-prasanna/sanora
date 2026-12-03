@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isMakerCheckerValid } from "../src/domain/separation-of-duties";
+import { isMakerCheckerValid } from "../dist/src/domain/separation-of-duties.js";
 
 test("allows an independent reviewer", () => {
   assert.equal(isMakerCheckerValid("maker-1", "checker-2"), true);

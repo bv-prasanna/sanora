@@ -100,7 +100,7 @@
               <label for="inviteCustomerName">Customer name</label><input id="inviteCustomerName" name="name" required minlength="2" maxlength="120">
               <label for="inviteCustomerEmail">Email address</label><input id="inviteCustomerEmail" name="email" type="email" required maxlength="254">
               <label for="inviteCustomerPhone">Phone (optional)</label><input id="inviteCustomerPhone" name="phone" maxlength="24">
-              <button type="submit">Create invitation link</button><p id="customerInviteMessage" class="form-message" role="status"></p>
+              <button type="submit">Create invitation link</button><p id="customerInviteMessage" class="form-message" role="status" aria-live="polite"></p>
               <div id="invitationResult" class="invitation-result" hidden><label for="invitationUrl">One-time activation link · expires in 7 days</label><input id="invitationUrl" readonly><button id="copyInvitationUrl" type="button" class="secondary-action">Copy invitation link</button></div>
             </form>
             <form id="projectCreateForm" class="staff-form">
@@ -109,7 +109,7 @@
               <label for="newProjectName">Project name</label><input id="newProjectName" name="name" required minlength="2" maxlength="120" placeholder="e.g. Industrial warehouse">
               <label for="newProjectLocation">Project location</label><input id="newProjectLocation" name="location" maxlength="180" placeholder="City / site address">
               <label for="newProjectDescription">Project description</label><textarea id="newProjectDescription" name="description" rows="2" maxlength="2000"></textarea>
-              <button type="submit">Create project</button><p id="projectCreateMessage" class="form-message" role="status"></p>
+              <button type="submit">Create project</button><p id="projectCreateMessage" class="form-message" role="status" aria-live="polite"></p>
             </form>
           </div>
         </div>
@@ -133,7 +133,7 @@
           <div><label for="projectMemberAccess">Access level</label><select id="projectMemberAccess" name="access"><option value="VIEW">View</option><option value="UPDATE" selected>Update</option><option value="MANAGE">Manage</option></select></div>
           <button type="submit">Add to project</button>
         </form>
-        <p id="projectMemberMessage" class="form-message" role="status"></p>
+        <p id="projectMemberMessage" class="form-message" role="status" aria-live="polite"></p>
         <div id="projectTeamList" class="project-team-list empty-state">Loading project team…</div>
       </section>
       <section class="panel estimate-history-panel" id="estimateHistory">
@@ -189,7 +189,7 @@
               <label for="estimateRate">Indicative unit rate (₹)</label><input id="estimateRate" name="unitRate" type="number" min="0" step="0.01" required>
               <label for="estimateAssumptions">Assumptions</label><textarea id="estimateAssumptions" name="assumptions" rows="2" maxlength="4000"></textarea>
               <label for="estimateExclusions">Exclusions</label><textarea id="estimateExclusions" name="exclusions" rows="2" maxlength="4000"></textarea>
-              <button type="submit">Create and submit estimate</button><p id="estimateFormMessage" class="form-message" role="status"></p>
+              <button type="submit">Create and submit estimate</button><p id="estimateFormMessage" class="form-message" role="status" aria-live="polite"></p>
             </form>
           </section>
           <section class="panel" id="vendorCreatePanel">
@@ -201,7 +201,7 @@
               <label for="vendorEmail">Email</label><input id="vendorEmail" name="email" type="email">
               <label for="vendorGstin">GSTIN</label><input id="vendorGstin" name="gstin" maxlength="20">
               <label for="vendorAddress">Address</label><textarea id="vendorAddress" name="address" rows="2" maxlength="500"></textarea>
-              <button type="submit">Save vendor</button><p id="vendorFormMessage" class="form-message" role="status"></p>
+              <button type="submit">Save vendor</button><p id="vendorFormMessage" class="form-message" role="status" aria-live="polite"></p>
             </form>
           </section>
           <section class="panel" id="purchaseOrderCreatePanel">
@@ -212,7 +212,7 @@
               <div class="form-row"><div><label for="poQuantity">Quantity</label><input id="poQuantity" name="quantity" type="number" min="0.001" step="0.001" required></div><div><label for="poUnit">Unit</label><input id="poUnit" name="unit" required maxlength="24" placeholder="kg / nos"></div></div>
               <label for="poRate">Unit rate (₹)</label><input id="poRate" name="unitRate" type="number" min="0" step="0.01" required>
               <label for="poNotes">Notes</label><textarea id="poNotes" name="notes" rows="2" maxlength="2000"></textarea>
-              <button type="submit">Create and submit for approval</button><p id="poFormMessage" class="form-message" role="status"></p>
+              <button type="submit">Create and submit for approval</button><p id="poFormMessage" class="form-message" role="status" aria-live="polite"></p>
             </form>
           </section>
           <section class="panel" id="labourCreatePanel">
@@ -224,7 +224,7 @@
               <label for="labourDescription">Work description</label><textarea id="labourDescription" name="description" rows="2" required minlength="3" maxlength="500"></textarea>
               <div class="form-row"><div><label for="labourQuantity">Quantity</label><input id="labourQuantity" name="quantity" type="number" min="0.001" step="0.001" required></div><div><label for="labourUnit">Unit</label><input id="labourUnit" name="unit" required maxlength="24" placeholder="day / sq.ft"></div></div>
               <label for="labourRate">Rate (₹)</label><input id="labourRate" name="rate" type="number" min="0" step="0.01" required>
-              <button type="submit">Submit labour record</button><p id="labourFormMessage" class="form-message" role="status"></p>
+              <button type="submit">Submit labour record</button><p id="labourFormMessage" class="form-message" role="status" aria-live="polite"></p>
             </form>
           </section>
         </div>

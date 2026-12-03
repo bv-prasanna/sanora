@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateCustomerScopeDecision, validateScopeChangeReview } from "../src/domain/scope-change.js";
+import { validateCustomerScopeDecision, validateScopeChangeReview } from "../dist/src/domain/scope-change.js";
 
 test("internal approval requires explicit customer acceptance", () => {
   assert.throws(() => validateScopeChangeReview("SUBMITTED", "PENDING", "APPROVED"), /Customer acceptance is required/);

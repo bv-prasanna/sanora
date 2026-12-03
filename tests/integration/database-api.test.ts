@@ -384,6 +384,101 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(Number(customerFinalLedgerData.summary.actualExpenses), 2750);
     assert.equal(Number(customerFinalLedgerData.summary.availableFunds), 2250);
 
+    const customerInspectionCreate = await request("/api/projects/" + projectId + "/inspections", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ title: "Customer must not create inspections", checks: [{ title: "Customer supplied check" }] })
+    });
+    assert.equal(customerInspectionCreate.status, 403);
+
+    const inspectionCreate = await request("/api/projects/" + projectId + "/inspections", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        category: "SAFETY", title: "Integration safety inspection",
+        description: "Verify required site safety controls.",
+        scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        customerVisible: false,
+        checks: [
+          { title: "Access routes are clear", isRequired: true },
+          { title: "Required protective equipment is available", isRequired: true }
+        ]
+      })
+    });
+    assert.equal(inspectionCreate.status, 201);
+    const createdInspection = await inspectionCreate.json() as {
+      inspection: { id: string; status: string; customerVisible: boolean; checks: Array<{ id: string; result: string }> }
+    };
+    assert.equal(createdInspection.inspection.status, "SCHEDULED");
+    assert.equal(createdInspection.inspection.customerVisible, false);
+    assert.equal(createdInspection.inspection.checks.length, 2);
+    const inspectionId = createdInspection.inspection.id;
+    const inspectionCheckIds = createdInspection.inspection.checks.map(check => check.id);
+
+    const privateInspectionList = await request("/api/projects/" + projectId + "/inspections", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(privateInspectionList.status, 200);
+    assert.equal((await privateInspectionList.json() as { inspections: unknown[] }).inspections.length, 0);
+
+    const publishInspection = await request("/api/inspections/" + inspectionId, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ customerVisible: true })
+    });
+    assert.equal(publishInspection.status, 200);
+    assert.equal((await publishInspection.json() as { inspection: { customerVisible: boolean } }).inspection.customerVisible, true);
+
+    const customerInspectionList = await request("/api/projects/" + projectId + "/inspections", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerInspectionList.status, 200);
+    assert.equal((await customerInspectionList.json() as { inspections: Array<{ id: string }> }).inspections[0]?.id, inspectionId);
+
+    const customerInspectionEdit = await request("/api/inspections/" + inspectionId, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ customerVisible: false })
+    });
+    assert.equal(customerInspectionEdit.status, 403);
+
+    const inspectionStart = await request("/api/inspections/" + inspectionId, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ status: "IN_PROGRESS" })
+    });
+    assert.equal(inspectionStart.status, 200);
+    assert.equal((await inspectionStart.json() as { inspection: { status: string } }).inspection.status, "IN_PROGRESS");
+
+    const incompleteInspectionClose = await request("/api/inspections/" + inspectionId, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ status: "PASSED", resultSummary: "Checks completed successfully." })
+    });
+    assert.equal(incompleteInspectionClose.status, 409);
+    assert.equal((await incompleteInspectionClose.json() as { error: { code: string } }).error.code, "INSPECTION_CHECKS_INCOMPLETE");
+
+    const inspectionPass = await request("/api/inspections/" + inspectionId, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        status: "PASSED", resultSummary: "All required safety checks passed.",
+        checks: inspectionCheckIds.map(id => ({ id, result: "PASS", notes: "Verified in integration fixture." }))
+      })
+    });
+    assert.equal(inspectionPass.status, 200);
+    const passedInspection = await inspectionPass.json() as { inspection: { status: string; checks: Array<{ result: string }> } };
+    assert.equal(passedInspection.inspection.status, "PASSED");
+    assert.ok(passedInspection.inspection.checks.every(check => check.result === "PASS"));
+
+    const lockedInspectionEdit = await request("/api/inspections/" + inspectionId, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ checks: [{ id: inspectionCheckIds[0], result: "FAIL" }] })
+    });
+    assert.equal(lockedInspectionEdit.status, 409);
+    assert.equal((await lockedInspectionEdit.json() as { error: { code: string } }).error.code, "INSPECTION_LOCKED");
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });

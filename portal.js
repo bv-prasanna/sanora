@@ -901,7 +901,7 @@
     try {
       const result = await api("/properties/" + encodeURIComponent(propertyId) + "/" + action, { method: "POST", body: "{}" });
       message("#propertyMessage", result.message || "Property offering updated.", "info");
-      await loadProperties();
+      if (propertyReadRole) await loadProperties();
     } catch (error) { message("#propertyMessage", error.message, "error"); }
   }
   async function reviewProperty(propertyId) {
@@ -943,6 +943,8 @@
     const documentUploadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "PROCUREMENT", "SITE_ENGINEER", "FINANCE"].includes(currentUser?.role);
     $("#documentUploadForm").hidden = !documentUploadRole;
     $("#documentVisibilityLabel").hidden = !managerRole;
+    const propertyReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "SALES", "FRONT_DESK", "SITE_ENGINEER", "PROCUREMENT", "FINANCE", "AUDITOR", "CUSTOMER"].includes(currentUser?.role);
+    $("#propertyNavLink").hidden = !propertyReadRole;
     const propertyAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
     $("#propertyCreateForm").hidden = !propertyAdminRole;
     $("#propertyUnitForm").hidden = !propertyAdminRole;

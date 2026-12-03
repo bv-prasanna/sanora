@@ -31,7 +31,7 @@ test("every API route is explicitly public or protected by authentication", asyn
 test("terminal 404 and error middleware are registered after every API route", async () => {
   const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
   const routePattern = /^app\.(get|post|patch|put|delete)\("/gm;
-  const routePositions = [...source.matchAll(routePattern)].map(match => match.index ?? -1);
+  const routePositions = [...source.matchAll(routePattern)].map(match => match.index);
   const notFoundPosition = source.indexOf("app.use((req, res) => res.status(404)");
   const errorHandlerPosition = source.indexOf("app.use((err: unknown");
   assert.ok(routePositions.length >= 60, "expected all API route declarations");

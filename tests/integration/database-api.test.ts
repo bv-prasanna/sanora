@@ -18,6 +18,9 @@ test("database-backed API covers login, project access and scope-change consent/
   let customerId = "";
   let financeMakerId = "";
   let financeCheckerId = "";
+  let salesId = "";
+  let otherCustomerId = "";
+  let otherProjectId = "";
   let projectId = "";
   let vendorId = "";
   let server: import("node:http").Server | undefined;
@@ -41,6 +44,14 @@ test("database-backed API covers login, project access and scope-change consent/
       data: { name: "Integration Finance Checker", email: "integration-finance-checker-" + suffix + "@sanora.test", passwordHash, role: UserRole.FINANCE, active: true }
     });
     financeCheckerId = financeChecker.id;
+    const sales = await prisma.user.create({
+      data: { name: "Integration Sales User", email: "integration-sales-" + suffix + "@sanora.test", passwordHash, role: UserRole.SALES, active: true }
+    });
+    salesId = sales.id;
+    const otherCustomer = await prisma.user.create({
+      data: { name: "Integration Other Customer", email: "integration-other-customer-" + suffix + "@sanora.test", passwordHash, role: UserRole.CUSTOMER, active: true }
+    });
+    otherCustomerId = otherCustomer.id;
 
     const { app } = await import("../../dist/src/server.js");
     server = app.listen(0);
@@ -79,6 +90,12 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(financeCheckerLogin.status, 200);
     const financeCheckerSession = await financeCheckerLogin.json() as { token: string };
     assert.ok(financeCheckerSession.token);
+    const salesLogin = await request("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email: sales.email, password })
+    });
+    assert.equal(salesLogin.status, 200);
+    const salesSession = await salesLogin.json() as { token: string };
+    assert.ok(salesSession.token);
 
     const createdProject = await request("/api/projects", {
       method: "POST",
@@ -88,6 +105,14 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(createdProject.status, 201);
     const projectResult = await createdProject.json() as { project: { id: string } };
     projectId = projectResult.project.id;
+    const otherProjectResponse = await request("/api/projects", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ name: "Other customer integration project", customerId: otherCustomerId, location: "Mysuru" })
+    });
+    assert.equal(otherProjectResponse.status, 201);
+    otherProjectId = (await otherProjectResponse.json() as { project: { id: string } }).project.id;
+    await prisma.projectMember.create({ data: { projectId, userId: salesId, access: "UPDATE" } });
 
     const customerProjects = await request("/api/projects", {
       headers: { Authorization: "Bearer " + customerSession.token }
@@ -95,6 +120,29 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(customerProjects.status, 200);
     const visibleProjects = await customerProjects.json() as { projects: Array<{ id: string }> };
     assert.ok(visibleProjects.projects.some(project => project.id === projectId));
+    assert.ok(!visibleProjects.projects.some(project => project.id === otherProjectId));
+
+    const crossProjectAccess = await request("/api/projects/" + otherProjectId + "/inspections", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(crossProjectAccess.status, 404);
+    assert.equal((await crossProjectAccess.json() as { error: { code: string } }).error.code, "PROJECT_NOT_FOUND");
+
+    const customerExpenseAttempt = await request("/api/projects/" + projectId + "/ledger", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ type: "MATERIAL_EXPENSE", amount: 100, description: "Customer expense attempt" })
+    });
+    assert.equal(customerExpenseAttempt.status, 403);
+    assert.equal((await customerExpenseAttempt.json() as { error: { code: string } }).error.code, "CUSTOMER_LEDGER_RESTRICTED");
+
+    const salesExpenseAttempt = await request("/api/projects/" + projectId + "/ledger", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + salesSession.token, "Idempotency-Key": "sales-expense-" + suffix },
+      body: JSON.stringify({ type: "MATERIAL_EXPENSE", amount: 100, description: "Sales role expense attempt" })
+    });
+    assert.equal(salesExpenseAttempt.status, 403);
+    assert.equal((await salesExpenseAttempt.json() as { error: { code: string } }).error.code, "STAFF_ROLE_REQUIRED");
 
     const submitted = await request("/api/projects/" + projectId + "/scope-changes", {
       method: "POST",
@@ -328,6 +376,15 @@ test("database-backed API covers login, project access and scope-change consent/
     const receivedLine = await prisma.purchaseOrderLine.findUniqueOrThrow({ where: { id: purchaseOrderLineId } });
     assert.equal(Number(receivedLine.receivedQty), 10);
     assert.equal(await prisma.materialReceipt.count({ where: { purchaseOrderId } }), 2);
+    const extraReceipt = await request("/api/purchase-orders/" + purchaseOrderId + "/receipts", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ receiptNumber: "GRN-EXTRA-" + suffix, lines: [{ lineId: purchaseOrderLineId, receivedQty: 1 }] })
+    });
+    assert.equal(extraReceipt.status, 409);
+    assert.equal((await extraReceipt.json() as { error: { code: string } }).error.code, "PURCHASE_ORDER_NOT_APPROVED");
+    const postedCountAfterReceipts = await prisma.ledgerEntry.count({ where: { projectId, status: "POSTED" } });
+    assert.equal(postedCountAfterReceipts, 2, "material receipts must not post expenses without invoice/finance verification");
 
     const labourSubmission = await request("/api/projects/" + projectId + "/labour", {
       method: "POST",
@@ -354,6 +411,11 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(labourApproval.status, 200);
     assert.equal((await labourApproval.json() as { labourRecord: { status: string } }).labourRecord.status, "APPROVED");
+    const duplicateLabourApproval = await request("/api/labour/" + submittedLabour.labourRecord.id + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeMakerSession.token }
+    });
+    assert.equal(duplicateLabourApproval.status, 409);
+    assert.equal((await duplicateLabourApproval.json() as { error: { code: string } }).error.code, "LABOUR_RECORD_NOT_SUBMITTED");
 
     const labourLedgerEntry = await prisma.ledgerEntry.findUniqueOrThrow({
       where: { idempotencyKey: "labour-record:" + submittedLabour.labourRecord.id }
@@ -485,17 +547,20 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(auditCount, 3);
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
-    const userIds = [staffId, customerId, financeMakerId, financeCheckerId].filter(Boolean);
+    const userIds = [staffId, customerId, financeMakerId, financeCheckerId, salesId, otherCustomerId].filter(Boolean);
     if (userIds.length) {
       await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
       await prisma.notification.deleteMany({ where: { recipientId: { in: userIds } } });
     }
     if (projectId) await prisma.project.deleteMany({ where: { id: projectId } });
+    if (otherProjectId) await prisma.project.deleteMany({ where: { id: otherProjectId } });
     if (vendorId) await prisma.vendor.deleteMany({ where: { id: vendorId } });
     if (staffId) await prisma.user.deleteMany({ where: { id: staffId } });
     if (customerId) await prisma.user.deleteMany({ where: { id: customerId } });
     if (financeMakerId) await prisma.user.deleteMany({ where: { id: financeMakerId } });
     if (financeCheckerId) await prisma.user.deleteMany({ where: { id: financeCheckerId } });
+    if (salesId) await prisma.user.deleteMany({ where: { id: salesId } });
+    if (otherCustomerId) await prisma.user.deleteMany({ where: { id: otherCustomerId } });
     await prisma.$disconnect();
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;
     if (previousSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previousSecret;

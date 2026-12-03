@@ -56,7 +56,7 @@ test("portal feedback helper writes plain text and status regions cover operatio
   const { html, js, css } = await portalFiles();
   assert.match(js, /node\.textContent = value \|\| ""/);
   assert.match(js, /node\.dataset\.kind = kind/);
-  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage", "propertyMessage", "propertyUnitMessage"]) {
+  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage", "propertyMessage", "propertyUnitMessage", "propertySchemeMessage"]) {
     assert.match(html, new RegExp('id="' + id + '"[^>]*role="status"[^>]*aria-live="polite"'));
   }
   assert.match(css, /@media/);

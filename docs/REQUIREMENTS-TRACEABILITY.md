@@ -61,9 +61,11 @@ Do not publish a single overall completion percentage until each BRD acceptance 
 
 ## Next delivery sequence
 
-1. Complete PostgreSQL integration coverage for finance maker-checker, purchase-order receipt lifecycle and labour-to-ledger posting.
-2. Add DB-backed tests for inspection/safety closure, customer privacy, role/project access and concurrent state transitions.
-3. Add browser end-to-end tests for public enquiry, customer activation, staff login, customer portal and mobile navigation/status flows.
-4. Close document storage, provider delivery, retry and operational observability gaps.
-5. Build missing BRD business lines: property catalogue/schemes, referral programmes, branches/partner profit share and monthly close.
-6. Validate native mobile scope separately from the PWA; do not describe the PWA as an Android/iOS native app.
+1. Complete document upload confirmation, private download, configured bucket-policy, malware-scanning and retention/restore validation.
+2. Build property customer enrolment, unit allocation/reservation, generated due calendars, payment collection/reconciliation, receipts, outstanding balances and cancellation/refund workflows after commercial/legal/accounting sign-off.
+3. Implement the independent referral programme: attribution, configurable reward rules, eligibility, clawbacks, approval, ledger and settlement.
+4. Implement branches and partner agreements, territory-scoped permissions, project attribution and a versioned branch profit-share ledger with reconciliation/settlement.
+5. Implement monthly financial close with bank/payment reconciliation, period locks, exceptions, approval and audited reopen.
+6. Add real-browser E2E for public enquiry, customer activation, staff login, property catalogue/scheme visibility, customer portal and responsive navigation.
+7. Close email/WhatsApp delivery webhooks, retries, dead-letter handling and production observability.
+8. Validate mobile PWA behaviour on physical Android/iOS devices and decide/build native Android/iOS separately; do not describe the PWA as a native app.

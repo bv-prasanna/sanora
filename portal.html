@@ -39,6 +39,7 @@
       <div class="nav-caption">PROJECT WORKSPACE</div>
       <a class="nav-link active" href="#overview">Overview</a>
       <a id="propertyNavLink" class="nav-link" href="#propertyInventory">Property inventory</a>
+      <a id="propertySchemeNavLink" class="nav-link" href="#propertySchemes">Payment plans</a>
       <a class="nav-link" href="#account">Project account</a>
       <a class="nav-link" href="#procurement">Materials & procurement</a>
       <a class="nav-link" href="#labour">Labour records</a>
@@ -151,6 +152,24 @@
         </form>
         <p id="propertyMessage" class="form-message" role="status" aria-live="polite"></p>
         <div id="propertyList" class="property-list empty-state">Loading property inventory…</div>
+      </section>
+      <section id="propertySchemes" class="panel property-schemes">
+        <div class="panel-head"><div><span class="eyebrow">PROPERTY PAYMENT PLANS</span><h3>Fixed & flexible schemes</h3></div><span id="propertySchemeCount" class="live-label">APPROVED PLANS</span></div>
+        <p class="panel-note">Configure recurring instalments and one-time lump sums against an approved property offering. Fixed plans must add up to the total price; flexible plans define minimum, suggested and maximum contributions. These are plan templates only—this screen does not collect payments or booking deposits.</p>
+        <form id="propertySchemeCreateForm" class="property-form property-scheme-form" hidden>
+          <h4>Create payment-plan template</h4>
+          <div><label for="propertySchemeOffering">Approved property offering</label><select id="propertySchemeOffering" name="offeringId" required><option value="">Select approved offering</option></select></div>
+          <div><label for="propertySchemeCode">Scheme code</label><input id="propertySchemeCode" name="code" required maxlength="40" placeholder="BLR-LAYOUT-FIXED-01"></div>
+          <div><label for="propertySchemeName">Scheme name</label><input id="propertySchemeName" name="name" required minlength="3" maxlength="160" placeholder="Monthly plus lump-sum plan"></div>
+          <div><label for="propertySchemePlanType">Plan type</label><select id="propertySchemePlanType" name="planType"><option value="FIXED">Fixed instalments</option><option value="FLEXIBLE">Flexible contributions</option></select></div>
+          <div><label for="propertySchemeTotalPrice">Total property price (₹)</label><input id="propertySchemeTotalPrice" name="totalPrice" type="number" min="0.01" step="0.01" required placeholder="6500000"></div>
+          <div class="property-wide"><label for="propertySchemeDescription">Description</label><textarea id="propertySchemeDescription" name="description" rows="2" maxlength="2000" placeholder="Explain the payment-plan structure"></textarea></div>
+          <div class="property-wide scheme-lines-heading"><h5>Payment schedule</h5><button id="addSchemeLineButton" type="button" class="secondary-action">Add schedule line</button></div>
+          <div id="propertySchemeLines" class="scheme-line-list"></div>
+          <button type="submit" id="propertySchemeSubmit">Save scheme draft</button>
+        </form>
+        <p id="propertySchemeMessage" class="form-message" role="status" aria-live="polite"></p>
+        <div id="propertySchemeList" class="property-list empty-state">Loading payment plans…</div>
       </section>
       <section class="hero-card">
         <div class="hero-card-img"></div><div class="hero-card-content">

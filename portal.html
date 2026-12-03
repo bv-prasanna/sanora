@@ -297,6 +297,21 @@
             </div>
             <p id="planningMessage" class="form-message" role="status" aria-live="polite"></p>
           </div>
+
+          <section class="scope-change-panel" id="scopeChanges">
+            <div class="panel-head"><div><span class="eyebrow">CHANGE CONTROL</span><h4>Scope changes & variations</h4></div><span class="live-label">CUSTOMER CONSENT</span></div>
+            <p class="scope-change-intro">Record work outside the agreed scope. Estimated impacts are not final quotes. Changed work must wait for customer consent and internal approval.</p>
+            <form id="scopeChangeForm" class="scope-change-form" hidden>
+              <div><label for="scopeChangeTitle">Change title</label><input id="scopeChangeTitle" name="title" required minlength="3" maxlength="160" placeholder="e.g. Add storage cabinet"></div>
+              <div><label for="scopeChangeReason">Reason for change</label><input id="scopeChangeReason" name="reason" required minlength="3" maxlength="1200" placeholder="Customer request / site condition"></div>
+              <div class="scope-change-wide"><label for="scopeChangeDescription">Work description</label><textarea id="scopeChangeDescription" name="description" required minlength="5" maxlength="3000" rows="3" placeholder="Describe the additional or revised work"></textarea></div>
+              <div><label for="scopeChangeCost">Estimated cost impact (₹, optional)</label><input id="scopeChangeCost" name="estimatedCostImpact" type="number" min="-100000000" max="100000000" step="0.01" placeholder="Positive = increase; negative = reduction"></div>
+              <div><label for="scopeChangeDays">Estimated time impact in days (optional)</label><input id="scopeChangeDays" name="estimatedDaysImpact" type="number" min="-3650" max="3650" step="1" placeholder="Positive = added days"></div>
+              <div class="scope-change-wide"><button type="submit" id="scopeChangeSubmit">Submit scope change</button></div>
+            </form>
+            <p id="scopeChangeMessage" class="form-message" role="status" aria-live="polite"></p>
+            <div id="scopeChangeList" class="scope-change-list empty-state">Loading scope changes…</div>
+          </section>
           <div class="work-progress"><div><small>DELIVERY PROGRESS</small><strong id="workProgressValue">0%</strong></div><div class="progress-track"><span id="workProgressBar"></span></div><small id="workProgressMeta">No work plan has been published yet.</small></div>
           <section class="lookahead-panel"><div class="panel-head"><div><span class="eyebrow">LOOK-AHEAD PLANNING</span><h4>Next 14 days</h4></div><span id="overdueTaskCount" class="live-label">0 overdue</span></div><div id="lookAheadList" class="lookahead-list empty-state">No upcoming tasks in the next 14 days.</div></section>
           <section class="gantt-panel"><div class="panel-head"><div><span class="eyebrow">PROJECT SCHEDULE</span><h4>Four-week task timeline</h4></div><span class="live-label">PLANNED DATES</span></div><div id="ganttList" class="gantt-list empty-state">No dated tasks to display.</div></section>

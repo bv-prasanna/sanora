@@ -100,3 +100,30 @@
 .site-diary-filter-actions button{padding:8px 12px;font-size:9px}
 #siteDiaryCount{grid-column:1/-1;color:#858e84;font-size:8px}
 @media(max-width:640px){.site-diary-filters{grid-template-columns:1fr 1fr}.site-diary-filters>div:first-child{grid-column:1/-1}.site-diary-filter-actions{grid-column:1/-1}}
+
+
+/* Project scope-change register */
+.scope-change-panel { margin: 1.25rem 0; padding: 1.1rem; border: 1px solid var(--border, #dfe5ee); border-radius: 16px; background: var(--surface, #fff); }
+.scope-change-intro { max-width: 850px; color: var(--muted, #64748b); font-size: .9rem; line-height: 1.55; }
+.scope-change-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin: 1rem 0; padding: 1rem; border-radius: 12px; background: var(--surface-soft, #f7f9fc); }
+.scope-change-form > div { min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.scope-change-form .scope-change-wide { grid-column: 1 / -1; }
+.scope-change-form input, .scope-change-form textarea { width: 100%; min-width: 0; }
+.scope-change-list { display: grid; gap: .75rem; }
+.scope-change-card { display: grid; gap: .55rem; padding: 1rem; border: 1px solid var(--border, #dfe5ee); border-radius: 12px; background: var(--surface, #fff); }
+.scope-change-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.scope-change-card p { margin: 0; line-height: 1.5; }
+.scope-change-card small { color: var(--muted, #64748b); line-height: 1.45; }
+.scope-change-actions { display: flex; gap: .55rem; flex-wrap: wrap; margin-top: .25rem; }
+.scope-change-actions button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 680px) {
+  .scope-change-form { grid-template-columns: 1fr; padding: .8rem; }
+  .scope-change-form .scope-change-wide { grid-column: auto; }
+  .scope-change-card-head { flex-direction: column; }
+}
+
+/* Scope-change status cues remain distinct from the general project status pill. */
+.scope-status { white-space: normal; line-height: 1.35; }
+.scope-status[data-status="APPROVED"] { background: #e8f1e8; color: #416b48; }
+.scope-status[data-status="REJECTED"], .scope-status[data-customer-decision="DECLINED"] { background: #f7eae7; color: #965246; }
+.scope-status[data-status="SUBMITTED"][data-customer-decision="PENDING"] { background: #f5f0e3; color: #80683e; }

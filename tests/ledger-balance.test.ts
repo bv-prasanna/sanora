@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateProjectBalance } from "../src/domain/ledger-balance";
+import { calculateProjectBalance } from "../dist/src/domain/ledger-balance.js";
 
 test("only posted receipts and expenses affect available funds; commitments stay separate", () => {
   const result = calculateProjectBalance([

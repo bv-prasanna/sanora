@@ -8,6 +8,7 @@
   let projects = [];
   let activeProjectId = null;
   let projectMembers = [];
+  let currentSiteUpdates = [];
   const money = (value) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(value || 0));
   const date = (value) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(value)) : "—";
   const titleCase = (value) => String(value || "—").toLowerCase().replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -374,10 +375,32 @@
     });
   }
   async function renderSiteUpdates(updates) {
+    currentSiteUpdates = Array.isArray(updates) ? updates : [];
     const container = $("#siteUpdateList"); container.replaceChildren();
-    if (!updates?.length) return empty(container, "No customer-visible site updates have been published yet.");
+    const search = ($("#siteDiarySearch")?.value || "").trim().toLocaleLowerCase();
+    const categoryFilter = $("#siteDiaryCategory")?.value || "";
+    const fromValue = $("#siteDiaryFrom")?.value || "";
+    const toValue = $("#siteDiaryTo")?.value || "";
+    const fromTime = fromValue ? new Date(fromValue + "T00:00:00").getTime() : null;
+    const toTime = toValue ? new Date(toValue + "T23:59:59.999").getTime() : null;
+    const filtered = currentSiteUpdates.filter(update => {
+      if (categoryFilter && update.category !== categoryFilter) return false;
+      const recorded = new Date(update.recordedAt).getTime();
+      if (fromTime !== null && recorded < fromTime) return false;
+      if (toTime !== null && recorded > toTime) return false;
+      if (search) {
+        const haystack = [update.title, update.description, update.category, update.createdBy?.name].join(" ").toLocaleLowerCase();
+        if (!haystack.includes(search)) return false;
+      }
+      return true;
+    });
+    const count = $("#siteDiaryCount");
+    if (count) count.textContent = "Showing " + filtered.length + " of " + currentSiteUpdates.length + " updates";
+    if (fromValue && toValue && fromValue > toValue) return empty(container, "The start date must be on or before the end date.");
+    if (!currentSiteUpdates.length) return empty(container, "No customer-visible site updates have been published yet.");
+    if (!filtered.length) return empty(container, "No site updates match these filters.");
     const manager = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
-    for (const update of updates.slice(0, 12)) {
+    for (const update of filtered.slice(0, 100)) {
       const card = window.document.createElement("article"); card.className = "site-update";
       const category = window.document.createElement("span"); category.className = "eyebrow"; category.textContent = titleCase(update.category);
       const heading = window.document.createElement("b"); heading.textContent = update.title;
@@ -1150,6 +1173,13 @@
       await renderTopUps(activeProjectId);
     } catch (error) { message("#topUpMessage", error.message, "error"); }
     finally { button.disabled = false; button.textContent = "Submit for reconciliation"; }
+  });
+  $("#siteDiaryFilters").addEventListener("submit", event => {
+    event.preventDefault();
+    renderSiteUpdates(currentSiteUpdates).catch(error => empty($("#siteUpdateList"), error.message));
+  });
+  $("#siteDiaryFilters").addEventListener("reset", () => {
+    window.setTimeout(() => renderSiteUpdates(currentSiteUpdates).catch(error => empty($("#siteUpdateList"), error.message)), 0);
   });
   $("#logoutButton").addEventListener("click", () => signOut());
   $("#year").textContent = new Date().getFullYear();

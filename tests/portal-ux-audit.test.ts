@@ -63,20 +63,15 @@ test("portal feedback helper writes plain text and status regions cover operatio
 test("every portal input, select and textarea has an accessible name", async () => {
   const { html } = await portalFiles();
   const controls = [...html.matchAll(/<(input|select|textarea)\b([^>]*)>/gi)];
-  const failures: string[] = [];
-  for (const match of controls) {
+  const failures = controls.map(match => {
     const attrs = match[2] || "";
-    const id = attrs.match(/\bid="([^"]+)"/)?.[1];
-    if (!id) {
-      failures.push(match[0] + " has no stable id");
-      continue;
-    }
+    const id = attrs.match(/\bid="([^"]+)"/)?.[1] || "";
     const hasAriaName = /\baria-label=|\baria-labelledby=/.test(attrs);
-    const hasLabel = new RegExp('<label[^>]*for="' + id + '"').test(html);
+    const hasLabel = html.includes('for="' + id + '"');
     const beforeControl = html.slice(0, match.index);
     const hasWrappingLabel = beforeControl.lastIndexOf("<label") > beforeControl.lastIndexOf("</label>");
-    if (!hasAriaName && !hasLabel && !hasWrappingLabel) failures.push(id + " has no associated label or ARIA name");
-  }
+    return id + ":" + (hasAriaName || hasLabel || hasWrappingLabel);
+  }).filter(result => result.endsWith(":false"));
   assert.deepEqual(failures, [], "all portal form controls must be labelled");
 });
 

@@ -1041,6 +1041,7 @@
     $("#documentVisibilityLabel").hidden = !managerRole;
     const propertyReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "SALES", "FRONT_DESK", "SITE_ENGINEER", "PROCUREMENT", "FINANCE", "AUDITOR", "CUSTOMER"].includes(currentUser?.role);
     $("#propertyNavLink").hidden = !propertyReadRole;
+    $("#propertyInventory").hidden = !propertyReadRole;
     const propertyAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
     $("#propertyCreateForm").hidden = !propertyAdminRole;
     $("#propertyUnitForm").hidden = !propertyAdminRole;

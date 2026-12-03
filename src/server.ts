@@ -5,7 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency, ReferralProgramStatus, ReferralRewardType, ReferralStatus, ReferralRewardStatus } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
@@ -550,6 +550,342 @@ app.post("/api/property-schemes/:id/publish", authenticate, allow(...propertyRev
   if (!result.count) return res.status(409).json({ error: { code: "PROPERTY_SCHEME_NOT_APPROVED", message: "Only approved property schemes can be published." } });
   const saved = await prisma.propertyScheme.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { sequence: "asc" } } } });
   return res.json({ scheme: saved, message: "Property payment plan published for customer viewing." });
+}));
+
+const referralProgramFieldsSchema = z.object({
+  code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
+  name: z.string().trim().min(3).max(160),
+  description: z.string().trim().max(2000).optional(),
+  terms: z.string().trim().max(4000).optional(),
+  rewardType: z.nativeEnum(ReferralRewardType),
+  rewardValue: z.number().positive().max(100000000000),
+  startAt: z.coerce.date().optional(),
+  endAt: z.coerce.date().optional()
+});
+const validateReferralProgram = (value: z.infer<typeof referralProgramFieldsSchema>, ctx: z.RefinementCtx) => {
+  if (value.rewardType === ReferralRewardType.PERCENTAGE && value.rewardValue > 100) ctx.addIssue({ code: "custom", message: "Percentage rewards cannot exceed 100%.", path: ["rewardValue"] });
+  if (value.startAt && value.endAt && value.endAt <= value.startAt) ctx.addIssue({ code: "custom", message: "Program end date must be after the start date.", path: ["endAt"] });
+};
+const referralProgramCreateSchema = referralProgramFieldsSchema.superRefine(validateReferralProgram);
+const referralProgramUpdateSchema = referralProgramFieldsSchema.omit({ code: true }).superRefine((value, ctx) => validateReferralProgram({ ...value, code: "UPDATE" }, ctx));
+const referralCreateSchema = z.object({
+  programId: z.string().uuid(),
+  propertyOfferingId: z.string().uuid().optional(),
+  referredName: z.string().trim().min(2).max(160),
+  referredEmail: z.string().trim().email().max(254).transform(value => value.toLowerCase()).optional(),
+  referredPhone: z.string().trim().min(7).max(24).regex(/^\+?[0-9 ().-]+$/).optional()
+}).superRefine((value, ctx) => {
+  if (!value.referredEmail && !value.referredPhone) ctx.addIssue({ code: "custom", message: "Provide an email address or phone number for the referred person.", path: ["referredEmail"] });
+});
+const referralStatusSchema = z.object({
+  status: z.nativeEnum(ReferralStatus),
+  staffNotes: z.string().trim().max(1000).optional(),
+  conversionValue: z.number().positive().max(100000000000).optional()
+}).superRefine((value, ctx) => {
+  if (value.status === ReferralStatus.REJECTED && (!value.staffNotes || value.staffNotes.length < 3)) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a referral.", path: ["staffNotes"] });
+  if (value.status === ReferralStatus.CONVERTED && value.conversionValue === undefined) ctx.addIssue({ code: "custom", message: "Enter the verified conversion value before marking a referral converted.", path: ["conversionValue"] });
+});
+const referralProgramAdminRoles: UserRole[] = [...propertyAdminRoles];
+const referralProgramReviewerRoles: UserRole[] = [...propertyReviewerRoles];
+const referralReadRoles: UserRole[] = [...propertyReadRoles];
+const referralManageRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.SALES, UserRole.FRONT_DESK];
+const referralRewardReviewerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.FINANCE];
+
+const normalizeReferralPhone = (value?: string | null) => (value || "").replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+const referralProgramActiveWhere = (now: Date) => ({
+  status: ReferralProgramStatus.ACTIVE,
+  AND: [
+    { OR: [{ startAt: null }, { startAt: { lte: now } }] },
+    { OR: [{ endAt: null }, { endAt: { gte: now } }] }
+  ]
+});
+
+app.get("/api/referral-programs", authenticate, asyncRoute(async (req, res) => {
+  if (!referralReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "REFERRAL_ACCESS_DENIED", message: "You do not have permission to view referral programmes." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const programs = await prisma.referralProgram.findMany({
+    where: customerView ? referralProgramActiveWhere(new Date()) : undefined,
+    orderBy: { updatedAt: "desc" },
+    include: { _count: { select: { referrals: true } } }
+  });
+  return res.json({ programs });
+}));
+
+app.get("/api/referral-programs/:id", authenticate, asyncRoute(async (req, res) => {
+  if (!referralReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "REFERRAL_ACCESS_DENIED", message: "You do not have permission to view referral programmes." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const program = await prisma.referralProgram.findFirst({
+    where: { id: routeParam(req, "id"), ...(customerView ? referralProgramActiveWhere(new Date()) : {}) },
+    include: { _count: { select: { referrals: true } } }
+  });
+  if (!program) return res.status(404).json({ error: { code: "REFERRAL_PROGRAM_NOT_FOUND", message: "Referral programme was not found." } });
+  return res.json({ program });
+}));
+
+app.post("/api/referral-programs", authenticate, allow(...referralProgramAdminRoles), asyncRoute(async (req, res) => {
+  const body = referralProgramCreateSchema.parse(req.body);
+  const program = await prisma.$transaction(async tx => {
+    const created = await tx.referralProgram.create({
+      data: { ...body, rewardValue: new Prisma.Decimal(body.rewardValue), createdById: req.user!.id }
+    });
+    await audit(tx, req.user!.id, "REFERRAL_PROGRAM_CREATED", "ReferralProgram", created.id, { code: created.code, rewardType: created.rewardType });
+    return created;
+  });
+  return res.status(201).json({ program, message: "Referral programme created as a draft." });
+}));
+
+app.patch("/api/referral-programs/:id", authenticate, allow(...referralProgramAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = referralProgramUpdateSchema.parse(req.body);
+  const current = await prisma.referralProgram.findUnique({ where: { id }, select: { id: true, status: true } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_PROGRAM_NOT_FOUND", message: "Referral programme was not found." } });
+  if (current.status !== ReferralProgramStatus.DRAFT && current.status !== ReferralProgramStatus.REJECTED) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_LOCKED", message: "Only draft or rejected programmes can be edited." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralProgram.updateMany({
+      where: { id, status: { in: [ReferralProgramStatus.DRAFT, ReferralProgramStatus.REJECTED] } },
+      data: { name: body.name, description: body.description, terms: body.terms, rewardType: body.rewardType, rewardValue: new Prisma.Decimal(body.rewardValue), startAt: body.startAt, endAt: body.endAt }
+    });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_PROGRAM_UPDATED", "ReferralProgram", id, { rewardType: body.rewardType });
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_CHANGED", message: "This programme changed while you were editing it. Refresh and try again." } });
+  const program = await prisma.referralProgram.findUniqueOrThrow({ where: { id } });
+  return res.json({ program, message: "Referral programme draft updated." });
+}));
+
+app.post("/api/referral-programs/:id/submit", authenticate, allow(...referralProgramAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralProgram.updateMany({
+      where: { id, status: { in: [ReferralProgramStatus.DRAFT, ReferralProgramStatus.REJECTED] } },
+      data: { status: ReferralProgramStatus.IN_REVIEW, reviewNotes: null, reviewedById: null, reviewedAt: null }
+    });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_PROGRAM_SUBMITTED", "ReferralProgram", id, {});
+    return updated;
+  });
+  if (!result.count) {
+    const exists = await prisma.referralProgram.findUnique({ where: { id }, select: { id: true } });
+    return res.status(exists ? 409 : 404).json({ error: { code: exists ? "REFERRAL_PROGRAM_INVALID_TRANSITION" : "REFERRAL_PROGRAM_NOT_FOUND", message: exists ? "Only draft or rejected programmes can be submitted." : "Referral programme was not found." } });
+  }
+  const program = await prisma.referralProgram.findUniqueOrThrow({ where: { id } });
+  return res.json({ program, message: "Referral programme submitted for independent review." });
+}));
+
+app.post("/api/referral-programs/:id/review", authenticate, allow(...referralProgramReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ decision: z.enum(["APPROVE", "REJECT"]), notes: z.string().trim().min(3).max(1000).optional() }).superRefine((value, ctx) => {
+    if (value.decision === "REJECT" && !value.notes) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a programme.", path: ["notes"] });
+  }).parse(req.body);
+  const current = await prisma.referralProgram.findUnique({ where: { id }, select: { id: true, createdById: true } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_PROGRAM_NOT_FOUND", message: "Referral programme was not found." } });
+  if (current.createdById === req.user!.id) return res.status(403).json({ error: { code: "REFERRAL_PROGRAM_MAKER_CANNOT_REVIEW", message: "The programme creator cannot review their own programme." } });
+  const status = body.decision === "APPROVE" ? ReferralProgramStatus.APPROVED : ReferralProgramStatus.REJECTED;
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralProgram.updateMany({ where: { id, status: ReferralProgramStatus.IN_REVIEW }, data: { status, reviewNotes: body.notes, reviewedById: req.user!.id, reviewedAt: new Date() } });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_PROGRAM_REVIEWED", "ReferralProgram", id, { decision: body.decision, notes: body.notes });
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_NOT_AWAITING_REVIEW", message: "Only programmes awaiting review can be reviewed." } });
+  const program = await prisma.referralProgram.findUniqueOrThrow({ where: { id } });
+  return res.json({ program, message: body.decision === "APPROVE" ? "Referral programme approved." : "Referral programme returned for correction." });
+}));
+
+app.post("/api/referral-programs/:id/activate", authenticate, allow(...referralProgramReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const current = await prisma.referralProgram.findUnique({ where: { id }, select: { id: true, status: true, startAt: true, endAt: true } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_PROGRAM_NOT_FOUND", message: "Referral programme was not found." } });
+  const now = new Date();
+  if (current.startAt && current.startAt > now) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_NOT_STARTED", message: "The programme start date is in the future." } });
+  if (current.endAt && current.endAt < now) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_EXPIRED", message: "The programme end date has passed." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralProgram.updateMany({ where: { id, status: ReferralProgramStatus.APPROVED }, data: { status: ReferralProgramStatus.ACTIVE, activatedAt: now } });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_PROGRAM_ACTIVATED", "ReferralProgram", id, {});
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_NOT_APPROVED", message: "Only approved referral programmes can be activated." } });
+  const program = await prisma.referralProgram.findUniqueOrThrow({ where: { id } });
+  return res.json({ program, message: "Referral programme is now active." });
+}));
+
+app.post("/api/referral-programs/:id/pause", authenticate, allow(...referralProgramReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralProgram.updateMany({ where: { id, status: ReferralProgramStatus.ACTIVE }, data: { status: ReferralProgramStatus.PAUSED } });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_PROGRAM_PAUSED", "ReferralProgram", id, {});
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_NOT_ACTIVE", message: "Only active referral programmes can be paused." } });
+  return res.json({ message: "Referral programme paused. Existing referrals remain visible for processing." });
+}));
+
+app.post("/api/referral-programs/:id/resume", authenticate, allow(...referralProgramReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const current = await prisma.referralProgram.findUnique({ where: { id }, select: { id: true, startAt: true, endAt: true } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_PROGRAM_NOT_FOUND", message: "Referral programme was not found." } });
+  const now = new Date();
+  if (current.startAt && current.startAt > now || current.endAt && current.endAt < now) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_OUTSIDE_WINDOW", message: "The programme is outside its active date window." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralProgram.updateMany({ where: { id, status: ReferralProgramStatus.PAUSED }, data: { status: ReferralProgramStatus.ACTIVE } });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_PROGRAM_RESUMED", "ReferralProgram", id, {});
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_PROGRAM_NOT_PAUSED", message: "Only paused referral programmes can be resumed." } });
+  return res.json({ message: "Referral programme resumed." });
+}));
+
+app.get("/api/referrals", authenticate, asyncRoute(async (req, res) => {
+  if (!referralReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "REFERRAL_ACCESS_DENIED", message: "You do not have permission to view referrals." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const referrals = await prisma.referral.findMany({
+    where: customerView ? { referrerId: req.user!.id } : undefined,
+    orderBy: { createdAt: "desc" },
+    include: {
+      program: { select: { id: true, code: true, name: true, rewardType: true, rewardValue: true, currency: true } },
+      propertyOffering: { select: { id: true, code: true, name: true, city: true } },
+      referrer: { select: { id: true, name: true, email: true } },
+      reward: true
+    }
+  });
+  const safeReferrals = referrals.map(referral => customerView ? { ...referral, staffNotes: undefined } : referral);
+  return res.json({ referrals: safeReferrals });
+}));
+
+app.get("/api/referrals/:id", authenticate, asyncRoute(async (req, res) => {
+  if (!referralReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "REFERRAL_ACCESS_DENIED", message: "You do not have permission to view referrals." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const referral = await prisma.referral.findFirst({
+    where: { id: routeParam(req, "id"), ...(customerView ? { referrerId: req.user!.id } : {}) },
+    include: {
+      program: { select: { id: true, code: true, name: true, rewardType: true, rewardValue: true, currency: true } },
+      propertyOffering: { select: { id: true, code: true, name: true, city: true } },
+      referrer: { select: { id: true, name: true, email: true } },
+      reward: true
+    }
+  });
+  if (!referral) return res.status(404).json({ error: { code: "REFERRAL_NOT_FOUND", message: "Referral was not found." } });
+  return res.json({ referral: customerView ? { ...referral, staffNotes: undefined } : referral });
+}));
+
+app.post("/api/referrals", authenticate, requireRole(UserRole.CUSTOMER), asyncRoute(async (req, res) => {
+  const body = referralCreateSchema.parse(req.body);
+  const program = await prisma.referralProgram.findFirst({ where: { id: body.programId, ...referralProgramActiveWhere(new Date()) } });
+  if (!program) return res.status(404).json({ error: { code: "REFERRAL_PROGRAM_NOT_ACTIVE", message: "This referral programme is not currently accepting referrals." } });
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { email: true, phone: true } });
+  if (body.referredEmail && user?.email.toLowerCase() === body.referredEmail) return res.status(400).json({ error: { code: "SELF_REFERRAL_NOT_ALLOWED", message: "You cannot refer your own email address." } });
+  if (body.referredPhone && normalizeReferralPhone(user?.phone) && normalizeReferralPhone(user?.phone) === normalizeReferralPhone(body.referredPhone)) return res.status(400).json({ error: { code: "SELF_REFERRAL_NOT_ALLOWED", message: "You cannot refer your own phone number." } });
+  if (body.propertyOfferingId) {
+    const offering = await prisma.propertyOffering.findFirst({ where: { id: body.propertyOfferingId, status: PropertyOfferingStatus.PUBLISHED }, select: { id: true } });
+    if (!offering) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Published property offering was not found." } });
+  }
+  const referral = await prisma.$transaction(async tx => {
+    const created = await tx.referral.create({
+      data: {
+        ...body, referrerId: req.user!.id,
+        referralCode: "SNR-REF-" + randomUUID().slice(0, 8).toUpperCase()
+      },
+      include: { program: { select: { id: true, code: true, name: true, rewardType: true, rewardValue: true, currency: true } }, propertyOffering: { select: { id: true, code: true, name: true } } }
+    });
+    await audit(tx, req.user!.id, "REFERRAL_SUBMITTED", "Referral", created.id, { programId: body.programId, referralCode: created.referralCode });
+    return created;
+  });
+  return res.status(201).json({ referral, message: "Referral submitted. Share the referral code with the referred person or Sanora team." });
+}));
+
+app.patch("/api/referrals/:id/status", authenticate, allow(...referralManageRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = referralStatusSchema.parse(req.body);
+  const current = await prisma.referral.findUnique({ where: { id }, include: { program: true, reward: true } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_NOT_FOUND", message: "Referral was not found." } });
+  const allowed: Record<ReferralStatus, ReferralStatus[]> = {
+    [ReferralStatus.SUBMITTED]: [ReferralStatus.CONTACTED, ReferralStatus.QUALIFIED, ReferralStatus.REJECTED],
+    [ReferralStatus.CONTACTED]: [ReferralStatus.QUALIFIED, ReferralStatus.REJECTED],
+    [ReferralStatus.QUALIFIED]: [ReferralStatus.CONVERTED, ReferralStatus.REJECTED],
+    [ReferralStatus.CONVERTED]: [],
+    [ReferralStatus.REJECTED]: []
+  };
+  if (!allowed[current.status].includes(body.status)) return res.status(409).json({ error: { code: "INVALID_REFERRAL_TRANSITION", message: "This referral cannot move from its current status to the requested status." } });
+  if (body.status === ReferralStatus.CONVERTED && current.reward) return res.status(409).json({ error: { code: "REFERRAL_REWARD_ALREADY_CREATED", message: "A reward already exists for this referral." } });
+  const rewardAmount = body.status === ReferralStatus.CONVERTED
+    ? current.program.rewardType === ReferralRewardType.FIXED_AMOUNT
+      ? current.program.rewardValue
+      : new Prisma.Decimal(body.conversionValue!).mul(current.program.rewardValue).div(100).toDecimalPlaces(2)
+    : null;
+  if (body.status === ReferralStatus.CONVERTED && rewardAmount!.lessThanOrEqualTo(0)) return res.status(400).json({ error: { code: "INVALID_REFERRAL_REWARD", message: "Calculated reward must be greater than zero." } });
+  const updated = await prisma.$transaction(async tx => {
+    const changed = await tx.referral.updateMany({
+      where: { id, status: current.status },
+      data: {
+        status: body.status, staffNotes: body.staffNotes,
+        conversionValue: body.status === ReferralStatus.CONVERTED ? new Prisma.Decimal(body.conversionValue!) : undefined,
+        convertedAt: body.status === ReferralStatus.CONVERTED ? new Date() : undefined,
+        convertedById: body.status === ReferralStatus.CONVERTED ? req.user!.id : undefined
+      }
+    });
+    if (!changed.count) return false;
+    if (body.status === ReferralStatus.CONVERTED) {
+      await tx.referralReward.create({ data: { referralId: id, amount: rewardAmount!, currency: current.program.currency } });
+    }
+    await audit(tx, req.user!.id, "REFERRAL_STATUS_CHANGED", "Referral", id, { from: current.status, to: body.status, conversionValue: body.conversionValue, rewardAmount: rewardAmount?.toString() });
+    return true;
+  });
+  if (!updated) return res.status(409).json({ error: { code: "REFERRAL_CHANGED", message: "This referral changed while you were updating it. Refresh and try again." } });
+  const referral = await prisma.referral.findUniqueOrThrow({ where: { id }, include: { reward: true, program: { select: { id: true, code: true, name: true, rewardType: true, rewardValue: true, currency: true } } } });
+  return res.json({ referral, message: body.status === ReferralStatus.CONVERTED ? "Referral converted. Reward is pending independent approval." : "Referral status updated." });
+}));
+
+app.get("/api/referral-rewards", authenticate, allow(...referralRewardReviewerRoles, UserRole.AUDITOR), asyncRoute(async (req, res) => {
+  const rewards = await prisma.referralReward.findMany({
+    orderBy: { createdAt: "desc" },
+    include: { referral: { include: { program: { select: { code: true, name: true } }, referrer: { select: { id: true, name: true, email: true } } } } }
+  });
+  return res.json({ rewards });
+}));
+
+app.post("/api/referral-rewards/:id/approve", authenticate, allow(...referralRewardReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const current = await prisma.referralReward.findUnique({ where: { id }, include: { referral: { select: { convertedById: true } } } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_REWARD_NOT_FOUND", message: "Referral reward was not found." } });
+  if (current.referral.convertedById === req.user!.id) return res.status(403).json({ error: { code: "REFERRAL_REWARD_MAKER_CANNOT_APPROVE", message: "The person who converted the referral cannot approve its reward." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralReward.updateMany({ where: { id, status: ReferralRewardStatus.PENDING_APPROVAL }, data: { status: ReferralRewardStatus.APPROVED, approvedById: req.user!.id, approvedAt: new Date() } });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_REWARD_APPROVED", "ReferralReward", id, {});
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_REWARD_NOT_PENDING", message: "Only pending referral rewards can be approved." } });
+  const reward = await prisma.referralReward.findUniqueOrThrow({ where: { id } });
+  return res.json({ reward, message: "Referral reward approved for manual settlement." });
+}));
+
+app.post("/api/referral-rewards/:id/reject", authenticate, allow(...referralRewardReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(3).max(1000) }).parse(req.body);
+  const current = await prisma.referralReward.findUnique({ where: { id }, select: { id: true } });
+  if (!current) return res.status(404).json({ error: { code: "REFERRAL_REWARD_NOT_FOUND", message: "Referral reward was not found." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralReward.updateMany({ where: { id, status: ReferralRewardStatus.PENDING_APPROVAL }, data: { status: ReferralRewardStatus.REJECTED, rejectionNotes: body.reason, approvedById: req.user!.id, approvedAt: new Date() } });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_REWARD_REJECTED", "ReferralReward", id, { reason: body.reason });
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "REFERRAL_REWARD_NOT_PENDING", message: "Only pending referral rewards can be rejected." } });
+  return res.json({ message: "Referral reward rejected with an audit reason." });
+}));
+
+app.post("/api/referral-rewards/:id/settle", authenticate, allow(...referralRewardReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ paymentReference: z.string().trim().min(3).max(120) }).parse(req.body);
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.referralReward.updateMany({
+      where: { id, status: ReferralRewardStatus.APPROVED },
+      data: { status: ReferralRewardStatus.SETTLED, settledById: req.user!.id, settledAt: new Date(), paymentReference: body.paymentReference }
+    });
+    if (updated.count) await audit(tx, req.user!.id, "REFERRAL_REWARD_SETTLED", "ReferralReward", id, { paymentReference: body.paymentReference });
+    return updated;
+  });
+  if (!result.count) {
+    const exists = await prisma.referralReward.findUnique({ where: { id }, select: { id: true } });
+    return res.status(exists ? 409 : 404).json({ error: { code: exists ? "REFERRAL_REWARD_NOT_APPROVED" : "REFERRAL_REWARD_NOT_FOUND", message: exists ? "Only approved rewards can be recorded as settled." : "Referral reward was not found." } });
+  }
+  return res.json({ message: "Settlement reference recorded. No payment transfer was initiated by this system." });
 }));
 
 app.get("/api/projects", authenticate, asyncRoute(async (req, res) => {

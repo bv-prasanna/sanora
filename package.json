@@ -8,13 +8,13 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-runtime-assets.mjs",
     "start": "node dist/src/server.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && tsx --test tests/*.test.ts && node --check portal.js && node --check app.js && node --check pwa.js && node --check service-worker.js && node --check accept-invitation.js && node --check scripts/check-coverage.mjs",
+    "test": "npm run build && tsx --test tests/*.test.ts tests/integration/*.test.ts && node --check portal.js && node --check app.js && node --check pwa.js && node --check service-worker.js && node --check accept-invitation.js && node --check scripts/check-coverage.mjs && node --check scripts/copy-runtime-assets.mjs",
     "test:coverage": "npm run build && node scripts/check-coverage.mjs"
   },
   "dependencies": {

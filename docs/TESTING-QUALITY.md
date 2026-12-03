@@ -14,7 +14,7 @@ npm test
 npm run test:coverage
 ```
 
-Both commands compile TypeScript first. The test command runs the Node test suite and JavaScript syntax checks. The coverage command runs the same suite with Node's built-in coverage instrumentation and enforces minimum **98% line, branch and function coverage**.
+Both commands compile TypeScript and copy the required runtime ES modules into `dist/` first. This also validates the production start artifact's shared-policy module layout. The test command runs the Node unit suite, HTTP smoke tests for API health/security headers/auth guards, and JavaScript syntax checks. The coverage command runs the same suite with Node's built-in coverage instrumentation and enforces minimum **98% line, branch and function coverage**.
 
 Thresholds can be raised with `COVERAGE_LINES`, `COVERAGE_BRANCHES` and `COVERAGE_FUNCTIONS`.
 
@@ -32,6 +32,6 @@ The run contains 37 distinct test cases. Coverage is measured for the compiled d
 
 ## Important scope limitation
 
-These figures are **not whole-application coverage**. The current suite does not instrument the Express route handlers in `src/server.ts`, execute the portal in a real browser, or verify database-backed workflows against a disposable PostgreSQL instance. The landing, activation and portal UX tests include static markup/selector assertions; they are not a substitute for browser end-to-end tests. Real email/WhatsApp delivery and private object-storage permissions also need environment-backed integration checks.
+These figures are **not whole-application coverage**. The HTTP smoke tests exercise the live Express app for health/security headers and unauthenticated/invalid-session guards. They do not yet instrument the full Express route handlers in `src/server.ts` or verify database-backed workflows against a disposable PostgreSQL instance. The suite also does not execute the portal in a real browser. The landing, activation and portal UX tests include static markup/selector assertions; they are not a substitute for browser end-to-end tests. Real email/WhatsApp delivery and private object-storage permissions also need environment-backed integration checks.
 
 Next quality milestones are API integration tests for role/project access and finance/scope-change decisions, followed by browser tests for the public enquiry, activation and role-based portal workflows. Do not treat this report as production-readiness certification.

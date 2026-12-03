@@ -1693,6 +1693,10 @@ app.patch("/api/scope-changes/:id/customer-decision", authenticate, allow(UserRo
   return res.json({ scopeChange: saved, message: body.decision === "ACCEPTED" ? "Customer acceptance recorded. Internal approval is still required before the change is authorised." : "Customer declined the proposed scope change." });
 }));
 
-app.listen(port, () => console.log(`Sanora API listening on :${port}`));
+export { app };
+
+if (process.env.NODE_ENV !== "test") {
+  app.listen(port, () => console.log(`Sanora API listening on :${port}`));
+}
 process.on("SIGINT", async () => { await prisma.$disconnect(); process.exit(0); });
 process.on("SIGTERM", async () => { await prisma.$disconnect(); process.exit(0); });

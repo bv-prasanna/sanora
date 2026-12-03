@@ -433,7 +433,7 @@ app.get("/api/property-schemes", authenticate, asyncRoute(async (req, res) => {
   if (!propertyReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "PROPERTY_ACCESS_DENIED", message: "You do not have permission to view property schemes." } });
   const customerView = req.user!.role === UserRole.CUSTOMER;
   const schemes = await prisma.propertyScheme.findMany({
-    where: customerView ? { status: PropertySchemeStatus.PUBLISHED, offering: { status: PropertyOfferingStatus.PUBLISHED } } : undefined,
+    where: customerView ? { status: PropertySchemeStatus.PUBLISHED, offering: { is: { status: PropertyOfferingStatus.PUBLISHED } } } : undefined,
     orderBy: { updatedAt: "desc" },
     include: { lines: { orderBy: { sequence: "asc" } }, offering: { select: { id: true, code: true, name: true, category: true, city: true, state: true, status: true } } }
   });

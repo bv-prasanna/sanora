@@ -26,7 +26,6 @@ test("database-backed API covers login, project access and scope-change consent/
   let projectId = "";
   let vendorId = "";
   let propertyId = "";
-  let propertyId = "";
   let server: import("node:http").Server | undefined;
 
   try {

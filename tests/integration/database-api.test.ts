@@ -19,6 +19,7 @@ test("database-backed API covers login, project access and scope-change consent/
   let financeMakerId = "";
   let financeCheckerId = "";
   let projectId = "";
+  let vendorId = "";
   let server: import("node:http").Server | undefined;
 
   try {
@@ -265,6 +266,124 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(Number(expenseLedgerData.summary.actualExpenses), 1250);
     assert.equal(Number(expenseLedgerData.summary.availableFunds), 3750);
 
+    const vendor = await prisma.vendor.create({ data: { name: "Integration Vendor " + suffix } });
+    vendorId = vendor.id;
+    const purchaseOrderSubmission = await request("/api/projects/" + projectId + "/purchase-orders", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        vendorId, notes: "Integration material procurement",
+        lines: [{ description: "Cement bags", specification: "OPC 53 grade", quantity: 10, unit: "bag", unitRate: 50 }]
+      })
+    });
+    assert.equal(purchaseOrderSubmission.status, 201);
+    const purchaseOrderData = await purchaseOrderSubmission.json() as {
+      purchaseOrder: { id: string; status: string; lines: Array<{ id: string; receivedQty: string | number }> }
+    };
+    assert.equal(purchaseOrderData.purchaseOrder.status, "DRAFT");
+    const purchaseOrderId = purchaseOrderData.purchaseOrder.id;
+    const purchaseOrderLineId = purchaseOrderData.purchaseOrder.lines[0]!.id;
+
+    const purchaseOrderSubmit = await request("/api/purchase-orders/" + purchaseOrderId + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(purchaseOrderSubmit.status, 200);
+    assert.equal((await purchaseOrderSubmit.json() as { purchaseOrder: { status: string } }).purchaseOrder.status, "SUBMITTED");
+
+    const purchaseOrderSelfApproval = await request("/api/purchase-orders/" + purchaseOrderId + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(purchaseOrderSelfApproval.status, 403);
+    assert.equal((await purchaseOrderSelfApproval.json() as { error: { code: string } }).error.code, "PURCHASE_ORDER_SELF_APPROVAL_BLOCKED");
+
+    const purchaseOrderApproval = await request("/api/purchase-orders/" + purchaseOrderId + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(purchaseOrderApproval.status, 200);
+    assert.equal((await purchaseOrderApproval.json() as { purchaseOrder: { status: string } }).purchaseOrder.status, "APPROVED");
+
+    const excessReceipt = await request("/api/purchase-orders/" + purchaseOrderId + "/receipts", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ receiptNumber: "GRN-EXCESS-" + suffix, lines: [{ lineId: purchaseOrderLineId, receivedQty: 11 }] })
+    });
+    assert.equal(excessReceipt.status, 400);
+    assert.equal((await excessReceipt.json() as { error: { code: string } }).error.code, "INVALID_RECEIPT_QUANTITY");
+
+    const partialReceipt = await request("/api/purchase-orders/" + purchaseOrderId + "/receipts", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ receiptNumber: "GRN-PART-" + suffix, lines: [{ lineId: purchaseOrderLineId, receivedQty: 6 }] })
+    });
+    assert.equal(partialReceipt.status, 201);
+    assert.equal((await partialReceipt.json() as { purchaseOrder: { status: string } }).purchaseOrder.status, "PARTIALLY_RECEIVED");
+
+    const finalReceipt = await request("/api/purchase-orders/" + purchaseOrderId + "/receipts", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ receiptNumber: "GRN-FINAL-" + suffix, lines: [{ lineId: purchaseOrderLineId, receivedQty: 4 }] })
+    });
+    assert.equal(finalReceipt.status, 201);
+    assert.equal((await finalReceipt.json() as { purchaseOrder: { status: string } }).purchaseOrder.status, "RECEIVED");
+    const receivedLine = await prisma.purchaseOrderLine.findUniqueOrThrow({ where: { id: purchaseOrderLineId } });
+    assert.equal(Number(receivedLine.receivedQty), 10);
+    assert.equal(await prisma.materialReceipt.count({ where: { purchaseOrderId } }), 2);
+
+    const labourSubmission = await request("/api/projects/" + projectId + "/labour", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        workerName: "Integration Mason Crew", workDate: new Date().toISOString(),
+        workType: "Masonry", description: "Integration labour measurement",
+        quantity: 2, unit: "day", rate: 750
+      })
+    });
+    assert.equal(labourSubmission.status, 201);
+    const submittedLabour = await labourSubmission.json() as { labourRecord: { id: string; status: string; amount: string | number } };
+    assert.equal(submittedLabour.labourRecord.status, "SUBMITTED");
+    assert.equal(Number(submittedLabour.labourRecord.amount), 1500);
+
+    const labourSelfApproval = await request("/api/labour/" + submittedLabour.labourRecord.id + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(labourSelfApproval.status, 403);
+    assert.equal((await labourSelfApproval.json() as { error: { code: string } }).error.code, "LABOUR_SELF_APPROVAL_BLOCKED");
+
+    const labourApproval = await request("/api/labour/" + submittedLabour.labourRecord.id + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(labourApproval.status, 200);
+    assert.equal((await labourApproval.json() as { labourRecord: { status: string } }).labourRecord.status, "APPROVED");
+
+    const labourLedgerEntry = await prisma.ledgerEntry.findUniqueOrThrow({
+      where: { idempotencyKey: "labour-record:" + submittedLabour.labourRecord.id }
+    });
+    assert.equal(labourLedgerEntry.status, "PENDING");
+    assert.equal(labourLedgerEntry.createdById, financeCheckerId);
+
+    const labourExpenseApproval = await request("/api/ledger/" + labourLedgerEntry.id + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeMakerSession.token }
+    });
+    assert.equal(labourExpenseApproval.status, 200);
+    const labourExpensePosting = await request("/api/ledger/" + labourLedgerEntry.id + "/post", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(labourExpensePosting.status, 200);
+    assert.equal((await labourExpensePosting.json() as { entry: { status: string } }).entry.status, "POSTED");
+
+    const customerFinalLedger = await request("/api/projects/" + projectId + "/ledger", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerFinalLedger.status, 200);
+    const customerFinalLedgerData = await customerFinalLedger.json() as {
+      entries: Array<{ status: string; type: string; amount: string | number }>;
+      summary: { fundsReceived: string | number; actualExpenses: string | number; availableFunds: string | number };
+    };
+    assert.equal(customerFinalLedgerData.entries.length, 3);
+    assert.equal(Number(customerFinalLedgerData.summary.fundsReceived), 5000);
+    assert.equal(Number(customerFinalLedgerData.summary.actualExpenses), 2750);
+    assert.equal(Number(customerFinalLedgerData.summary.availableFunds), 2250);
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });
@@ -277,6 +396,7 @@ test("database-backed API covers login, project access and scope-change consent/
       await prisma.notification.deleteMany({ where: { recipientId: { in: userIds } } });
     }
     if (projectId) await prisma.project.deleteMany({ where: { id: projectId } });
+    if (vendorId) await prisma.vendor.deleteMany({ where: { id: vendorId } });
     if (staffId) await prisma.user.deleteMany({ where: { id: staffId } });
     if (customerId) await prisma.user.deleteMany({ where: { id: customerId } });
     if (financeMakerId) await prisma.user.deleteMany({ where: { id: financeMakerId } });

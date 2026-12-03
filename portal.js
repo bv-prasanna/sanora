@@ -301,7 +301,13 @@
       const card = window.document.createElement("article"); card.className = "scope-change-card";
       const heading = window.document.createElement("div"); heading.className = "scope-change-card-head";
       const title = window.document.createElement("strong"); title.textContent = item.title;
-      const status = window.document.createElement("span"); status.className = "status-pill"; status.textContent = (item.status || "SUBMITTED").replace(/_/g, " ") + " · " + (item.customerDecision || "PENDING").replace(/_/g, " ");
+      const status = window.document.createElement("span");
+      status.className = "status-pill scope-status";
+      status.dataset.status = item.status || "SUBMITTED";
+      status.dataset.customerDecision = item.customerDecision || "PENDING";
+      const decisionLabel = item.customerDecision === "ACCEPTED" ? "Customer accepted" : item.customerDecision === "DECLINED" ? "Customer declined" : customer ? "Your response needed" : "Awaiting customer";
+      const reviewLabel = item.status === "APPROVED" ? "Approved internally" : item.status === "REJECTED" ? "Rejected internally" : item.status === "CANCELLED" ? "Cancelled" : item.customerDecision === "ACCEPTED" ? "Awaiting Sanora approval" : "Submitted";
+      status.textContent = item.status === "SUBMITTED" ? decisionLabel + " · " + reviewLabel : reviewLabel;
       heading.append(title, status);
       const description = window.document.createElement("p"); description.textContent = item.description;
       const reason = window.document.createElement("small"); reason.textContent = "Reason: " + item.reason;

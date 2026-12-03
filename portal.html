@@ -136,7 +136,6 @@
           <div><label for="propertyLongitude">Longitude (optional)</label><input id="propertyLongitude" name="longitude" type="number" min="-180" max="180" step="any" placeholder="77.5946"></div>
           <div class="property-wide"><label for="propertyDescription">Description</label><textarea id="propertyDescription" name="description" rows="2" maxlength="2000" placeholder="Describe the property offering and key details"></textarea></div>
           <button type="submit" id="propertyCreateButton">Save draft offering</button>
-          <p id="propertyMessage" class="form-message" role="status" aria-live="polite"></p>
         </form>
         <form id="propertyUnitForm" class="property-form property-unit-form" hidden>
           <h4>Add a unit to a draft offering</h4>
@@ -150,6 +149,7 @@
           <button type="submit" id="propertyUnitSubmit">Add property unit</button>
           <p id="propertyUnitMessage" class="form-message" role="status" aria-live="polite"></p>
         </form>
+        <p id="propertyMessage" class="form-message" role="status" aria-live="polite"></p>
         <div id="propertyList" class="property-list empty-state">Loading property inventory…</div>
       </section>
       <section class="hero-card">

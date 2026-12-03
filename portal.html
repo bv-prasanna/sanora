@@ -254,6 +254,14 @@
             <label class="inline-check" id="siteUpdateVisibilityLabel"><input id="siteUpdateVisibility" type="checkbox"> Publish update to customer</label>
             <button type="submit" id="siteUpdateSubmit">Save site update</button><p id="siteUpdateMessage" class="form-message" role="status" aria-live="polite"></p>
           </form>
+          <form id="siteDiaryFilters" class="site-diary-filters" aria-label="Filter site diary">
+            <div><label for="siteDiarySearch">Search updates</label><input id="siteDiarySearch" type="search" placeholder="Search title, notes or staff"></div>
+            <div><label for="siteDiaryCategory">Category</label><select id="siteDiaryCategory"><option value="">All categories</option><option value="SITE_PROGRESS">Site progress</option><option value="MATERIAL_DELIVERY">Material delivery</option><option value="QUALITY">Quality</option><option value="SAFETY">Safety</option><option value="MILESTONE">Milestone</option><option value="GENERAL">General</option></select></div>
+            <div><label for="siteDiaryFrom">From</label><input id="siteDiaryFrom" type="date"></div>
+            <div><label for="siteDiaryTo">To</label><input id="siteDiaryTo" type="date"></div>
+            <div class="site-diary-filter-actions"><button type="submit" class="secondary-action">Apply filters</button><button type="reset" class="task-action">Clear</button></div>
+            <small id="siteDiaryCount" role="status" aria-live="polite"></small>
+          </form>
           <div id="siteUpdateList" class="empty-state">Loading site updates…</div>
         </section>
       </div>

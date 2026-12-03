@@ -459,7 +459,7 @@ app.post("/api/properties/:id/schemes", authenticate, allow(...propertyAdminRole
   const body = propertySchemeCreateSchema.parse(req.body);
   const offering = await prisma.propertyOffering.findUnique({ where: { id: offeringId }, select: { id: true, status: true } });
   if (!offering) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
-  if (![PropertyOfferingStatus.APPROVED, PropertyOfferingStatus.PUBLISHED].includes(offering.status)) return res.status(409).json({ error: { code: "PROPERTY_NOT_APPROVED", message: "A scheme can be configured only for an approved property offering." } });
+  if (offering.status !== PropertyOfferingStatus.APPROVED && offering.status !== PropertyOfferingStatus.PUBLISHED) return res.status(409).json({ error: { code: "PROPERTY_NOT_APPROVED", message: "A scheme can be configured only for an approved property offering." } });
   const scheme = await prisma.$transaction(async tx => {
     const created = await tx.propertyScheme.create({
       data: {

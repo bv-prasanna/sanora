@@ -117,6 +117,65 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(duplicateReview.status, 409);
 
+    const topUpSubmission = await request("/api/projects/" + projectId + "/top-ups", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ amount: "5000.00", paymentMode: "UPI", reference: "UTR-" + suffix, notes: "Integration receipt check" })
+    });
+    assert.equal(topUpSubmission.status, 201);
+    const submittedTopUp = await topUpSubmission.json() as { topUp: { id: string; status: string } };
+    assert.equal(submittedTopUp.topUp.status, "SUBMITTED");
+
+    const pendingLedger = await request("/api/projects/" + projectId + "/ledger", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(pendingLedger.status, 200);
+    const pendingLedgerData = await pendingLedger.json() as { entries: unknown[]; summary: { fundsReceived: string | number } };
+    assert.equal(pendingLedgerData.entries.length, 0);
+    assert.equal(Number(pendingLedgerData.summary.fundsReceived), 0);
+
+    const reconciliation = await request("/api/top-ups/" + submittedTopUp.topUp.id + "/reconcile", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "CONFIRM" })
+    });
+    assert.equal(reconciliation.status, 200);
+
+    const postedLedger = await request("/api/projects/" + projectId + "/ledger", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(postedLedger.status, 200);
+    const postedLedgerData = await postedLedger.json() as {
+      entries: Array<{ status: string; type: string; amount: string | number }>;
+      summary: { fundsReceived: string | number; availableBalance: string | number };
+    };
+    assert.equal(postedLedgerData.entries.length, 1);
+    assert.equal(postedLedgerData.entries[0]?.status, "POSTED");
+    assert.equal(postedLedgerData.entries[0]?.type, "TOP_UP");
+    assert.equal(Number(postedLedgerData.summary.fundsReceived), 5000);
+
+    const confirmedStatement = await request("/api/projects/" + projectId + "/statement", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(confirmedStatement.status, 200);
+    const statementData = await confirmedStatement.json() as { statement: { topUpRequests: Array<{ status: string; amount: string }> } };
+    assert.equal(statementData.statement.topUpRequests[0]?.status, "CONFIRMED");
+    assert.equal(statementData.statement.topUpRequests[0]?.amount, "5000.00");
+
+    const duplicateReconciliation = await request("/api/top-ups/" + submittedTopUp.topUp.id + "/reconcile", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "CONFIRM" })
+    });
+    assert.equal(duplicateReconciliation.status, 409);
+
+    const duplicateReference = await request("/api/projects/" + projectId + "/top-ups", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ amount: "5000.00", paymentMode: "UPI", reference: "UTR-" + suffix })
+    });
+    assert.equal(duplicateReference.status, 409);
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });

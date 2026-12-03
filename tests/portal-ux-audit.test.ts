@@ -29,7 +29,9 @@ test("all portal data-entry forms have a connected accessible status region", as
     milestoneForm: "planningMessage",
     taskForm: "planningMessage",
     scopeChangeForm: "scopeChangeMessage",
-    documentUploadForm: "documentUploadMessage"
+    documentUploadForm: "documentUploadMessage",
+    propertyCreateForm: "propertyMessage",
+    propertyUnitForm: "propertyUnitMessage"
   };
   for (const [formId, messageId] of Object.entries(formFeedback)) {
     assert.match(html, new RegExp('<form[^>]*id="' + formId + '"'), formId + " exists");
@@ -53,7 +55,7 @@ test("portal feedback helper writes plain text and status regions cover operatio
   const { html, js, css } = await portalFiles();
   assert.match(js, /node\.textContent = value \|\| ""/);
   assert.match(js, /node\.dataset\.kind = kind/);
-  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage"]) {
+  for (const id of ["opsMessage", "dashboardMessage", "statementMessage", "topUpMessage", "inspectionMessage", "siteUpdateMessage", "planningMessage", "scopeChangeMessage", "documentUploadMessage", "propertyMessage", "propertyUnitMessage"]) {
     assert.match(html, new RegExp('id="' + id + '"[^>]*role="status"[^>]*aria-live="polite"'));
   }
   assert.match(css, /@media/);

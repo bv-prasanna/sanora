@@ -261,7 +261,7 @@ app.patch("/api/properties/:id", authenticate, allow(...propertyAdminRoles), asy
   if (Object.keys(body).length === 0) return res.status(400).json({ error: { code: "EMPTY_PROPERTY_UPDATE", message: "Provide at least one property field to update." } });
   const current = await prisma.propertyOffering.findUnique({ where: { id } });
   if (!current) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
-  if (![PropertyOfferingStatus.DRAFT, PropertyOfferingStatus.REJECTED].includes(current.status)) return res.status(409).json({ error: { code: "PROPERTY_OFFERING_LOCKED", message: "Only draft or rejected property offerings can be edited." } });
+  if (current.status !== PropertyOfferingStatus.DRAFT && current.status !== PropertyOfferingStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_OFFERING_LOCKED", message: "Only draft or rejected property offerings can be edited." } });
   const property = await prisma.$transaction(async tx => {
     const updated = await tx.propertyOffering.update({ where: { id }, data: body });
     await audit(tx, req.user!.id, "PROPERTY_OFFERING_UPDATED", "PropertyOffering", id, { fields: Object.keys(body) });

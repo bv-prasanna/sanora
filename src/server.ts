@@ -1621,7 +1621,7 @@ const scopeChangeCreateSchema = z.object({
 
 app.get("/api/projects/:id/scope-changes", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
-  if (!(await projectAccess(req.user!, projectId, "READ"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  if (!(await projectAccess(req.user!, projectId, "VIEW"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const isCustomer = req.user!.role === UserRole.CUSTOMER;
   const requests = await prisma.scopeChangeRequest.findMany({
     where: { projectId }, orderBy: { createdAt: "desc" },

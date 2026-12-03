@@ -16,4 +16,6 @@ test("scope change actions expose live feedback and gate internal approval on cu
   assert.match(html, /id="scopeChangeMessage"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(portal, /button\.disabled = decision === "APPROVED" && item\.customerDecision !== "ACCEPTED"/);
   assert.match(portal, /message\("#scopeChangeMessage", error\.message, "error"\)/);
+  assert.match(portal, /Your response needed/);
+  assert.match(portal, /Awaiting Sanora approval/);
 });

@@ -888,6 +888,16 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.deepEqual(fixedScheme.scheme.lines.map(line => line.sequence), [1, 2]);
     assert.equal(fixedScheme.scheme.lines.reduce((sum, line) => sum + Number(line.fixedAmount), 0), 6500000);
 
+    const duplicateSchemeCode = await request("/api/properties/" + propertyId + "/schemes", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        code: "FIXED-" + suffix, name: "Duplicate scheme code", planType: "FIXED", totalPrice: 6500000,
+        lines: [{ sequence: 1, label: "Full amount", lineType: "LUMP_SUM", frequency: "ONCE", installmentCount: 1, fixedAmount: 6500000 }]
+      })
+    });
+    assert.equal(duplicateSchemeCode.status, 409);
+    assert.equal((await duplicateSchemeCode.json() as { error: { code: string } }).error.code, "DUPLICATE_REQUEST");
+
     const flexibleSchemeCreate = await request("/api/properties/" + propertyId + "/schemes", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
       body: JSON.stringify({
@@ -969,6 +979,19 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(flexibleSchemeReject.status, 200);
     assert.equal((await flexibleSchemeReject.json() as { scheme: { status: string } }).scheme.status, "REJECTED");
+
+    const flexibleSchemeUpdate = await request("/api/property-schemes/" + flexibleScheme.scheme.id, {
+      method: "PATCH", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        name: "Flexible contribution plan - revised", planType: "FLEXIBLE", totalPrice: 6500000,
+        lines: [
+          { sequence: 1, label: "Monthly contribution", lineType: "RECURRING", frequency: "MONTHLY", installmentCount: 12, dueOffsetDays: 30, minimumAmount: 100000, suggestedAmount: 300000, maximumAmount: 500000 },
+          { sequence: 2, label: "Optional lump sum", lineType: "LUMP_SUM", frequency: "ONCE", installmentCount: 1, dueOffsetDays: 365, minimumAmount: 500000, suggestedAmount: 1000000, maximumAmount: 2000000 }
+        ]
+      })
+    });
+    assert.equal(flexibleSchemeUpdate.status, 200);
+    assert.equal((await flexibleSchemeUpdate.json() as { scheme: { name: string; lines: unknown[] } }).scheme.name, "Flexible contribution plan - revised");
 
     const flexibleSchemeResubmit = await request("/api/property-schemes/" + flexibleScheme.scheme.id + "/submit", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token }

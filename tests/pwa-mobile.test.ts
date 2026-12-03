@@ -8,7 +8,7 @@ const source = (path: string) => readFileSync(new URL("../" + path, import.meta.
 function pwaHarness(options: { ios?: boolean; standalone?: boolean; registrationFails?: boolean } = {}) {
   const listeners = new Map<string, (event?: any) => any>();
   const status = { textContent: "" };
-  const button = { hidden: true, clickHandler: null as null | (() => Promise<void>), addEventListener(_name: string, handler: () => Promise<void>) { this.clickHandler = handler; } };
+  const button = { hidden: true, disabled: false, clickHandler: null as null | (() => Promise<void>), addEventListener(_name: string, handler: () => Promise<void>) { this.clickHandler = handler; } };
   const document = { getElementById(id: string) { return id === "pwaStatus" ? status : id === "pwaInstallButton" ? button : null; } };
   const registration = { scope: "/" };
   const navigator: any = {
@@ -68,6 +68,25 @@ test("PWA install action handles user choice and hides the consumed prompt", asy
   await h.button.clickHandler!();
   assert.equal(prompted, true);
   assert.equal(h.button.hidden, true);
+  assert.equal(h.button.disabled, false);
+  assert.match(h.status.textContent, /being installed/i);
+});
+
+test("PWA announces a dismissed install prompt without reusing it", async () => {
+  const h = pwaHarness();
+  h.listeners.get("beforeinstallprompt")?.({ preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+  await h.button.clickHandler!();
+  assert.match(h.status.textContent, /installation was cancelled/i);
+  assert.equal(h.button.hidden, true);
+});
+
+test("PWA reports install prompt failures and always restores button state", async () => {
+  const h = pwaHarness();
+  h.listeners.get("beforeinstallprompt")?.({ preventDefault() {}, prompt() { throw new Error("prompt unavailable"); }, userChoice: Promise.resolve({ outcome: "accepted" }) });
+  await h.button.clickHandler!();
+  assert.match(h.status.textContent, /could not be opened/i);
+  assert.equal(h.button.hidden, true);
+  assert.equal(h.button.disabled, false);
 });
 
 test("PWA announces successful installation and hides its install button", () => {

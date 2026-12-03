@@ -1036,6 +1036,52 @@
       await loadProject(activeProjectId); await loadOperationsSummary().catch(() => undefined);
     } catch (error) { message("#labourFormMessage", error.message, "error"); }
   });
+  $("#applyAlterationTemplate").addEventListener("click", async () => {
+    if (!activeProjectId) return message("#planningMessage", "Select a project first.", "error");
+    const button = $("#applyAlterationTemplate");
+    button.disabled = true;
+    const milestones = [
+      { title: "Site survey, measurement & protection", description: "Confirm existing conditions, measurements, access, protection and agreed alteration scope.", tasks: ["Record existing-condition measurements and photos", "Protect occupied areas, utilities and retained finishes"] },
+      { title: "Dismantling & debris removal", description: "Carry out only the dismantling and disposal included in the approved scope.", tasks: ["Complete approved dismantling and removal", "Segregate and clear debris; record disposal"] },
+      { title: "Civil & structural modifications", description: "Complete approved masonry, openings, repairs and structural work subject to required approvals.", tasks: ["Complete approved civil or structural modifications", "Record measurements and required hold-point inspection"] },
+      { title: "Plumbing & electrical services", description: "Complete in-scope concealed and exposed service changes and test before closing.", tasks: ["Complete plumbing changes and pressure/leak checks", "Complete electrical changes and safety tests"] },
+      { title: "Waterproofing & surface preparation", description: "Prepare surfaces and complete applicable waterproofing before finishes.", tasks: ["Complete surface preparation and substrate repairs", "Complete applicable waterproofing and water test"] },
+      { title: "Fixtures, carpentry & finishes", description: "Install approved fixtures, carpentry, tiles, paint and finishing items.", tasks: ["Install approved fixtures, fittings and carpentry", "Complete tiling, painting and finishing work"] },
+      { title: "Testing, snags & handover", description: "Test completed work, close snags, clean the site and hand over records.", tasks: ["Test completed services and close outstanding snags", "Complete final cleaning, customer walkthrough and handover"] }
+    ];
+    let createdMilestones = 0, createdTasks = 0;
+    try {
+      const current = await api("/projects/" + encodeURIComponent(activeProjectId) + "/work-plan");
+      if ((current.milestones || []).length || (current.tasks || []).length) {
+        const proceed = window.confirm("This project already has milestones or tasks. Add the alteration template alongside the existing plan? Existing work will not be changed.");
+        if (!proceed) return;
+      } else if (!window.confirm("Add 7 suggested alteration milestones and 14 starter tasks to this project? You can edit the plan afterwards.")) return;
+      button.textContent = "Creating plan…";
+      for (let index = 0; index < milestones.length; index++) {
+        const item = milestones[index];
+        const created = await api("/projects/" + encodeURIComponent(activeProjectId) + "/milestones", {
+          method: "POST",
+          body: JSON.stringify({ title: item.title, description: item.description, sequence: index + 1, customerVisible: false })
+        });
+        createdMilestones++;
+        for (const title of item.tasks) {
+          await api("/projects/" + encodeURIComponent(activeProjectId) + "/tasks", {
+            method: "POST",
+            body: JSON.stringify({ title, workPackage: item.title, milestoneId: created.milestone.id, weight: 1, customerVisible: false })
+          });
+          createdTasks++;
+        }
+      }
+      message("#planningMessage", "Added " + createdMilestones + " milestones and " + createdTasks + " starter tasks. Review and tailor this plan to the approved alteration scope.", "info");
+      await loadProject(activeProjectId);
+    } catch (error) {
+      message("#planningMessage", "Template partially applied: " + createdMilestones + " milestones and " + createdTasks + " tasks were created. " + error.message + " Refresh the project plan before retrying to avoid duplicates.", "error");
+      await loadProject(activeProjectId).catch(() => undefined);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Add alteration template";
+    }
+  });
   $("#milestoneForm").addEventListener("submit", async event => {
     event.preventDefault();
     if (!activeProjectId) return;

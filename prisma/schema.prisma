@@ -106,6 +106,8 @@ model User {
   sentCommunications CommunicationLog[] @relation("CommunicationActor")
   createdScopeChanges ScopeChangeRequest[] @relation("ScopeChangeCreator")
   reviewedScopeChanges ScopeChangeRequest[] @relation("ScopeChangeReviewer")
+  createdPropertyOfferings PropertyOffering[] @relation("PropertyOfferingCreator")
+  reviewedPropertyOfferings PropertyOffering[] @relation("PropertyOfferingReviewer")
 }
 
 model Project {
@@ -747,4 +749,94 @@ model ScopeChangeRequest {
   reviewedBy            User?                      @relation("ScopeChangeReviewer", fields: [reviewedById], references: [id])
   @@index([projectId, status, createdAt])
   @@index([projectId, customerDecision, createdAt])
+}
+
+enum PropertyCategory {
+  VILLA
+  PLOT
+  FLAT
+  AGRICULTURAL_LAND
+  LAYOUT
+  INDEPENDENT_HOUSE
+  COMMERCIAL
+  LAND_PARCEL
+  OTHER
+}
+
+enum PropertyOfferingStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  PUBLISHED
+  SUSPENDED
+  WITHDRAWN
+}
+
+enum PropertyUnitStatus {
+  AVAILABLE
+  RESERVED
+  BOOKED
+  SOLD
+  BLOCKED
+  WITHDRAWN
+}
+
+enum PropertyAreaUnit {
+  SQ_FT
+  SQ_YD
+  SQ_M
+  ACRE
+}
+
+model PropertyOffering {
+  id            String                 @id @default(uuid())
+  code          String                 @unique
+  name          String
+  category      PropertyCategory
+  description   String?
+  address       String?
+  locality      String?
+  city          String
+  state         String
+  country       String                 @default("India")
+  latitude      Decimal?               @db.Decimal(10, 7)
+  longitude     Decimal?               @db.Decimal(10, 7)
+  status        PropertyOfferingStatus @default(DRAFT)
+  reviewNotes   String?
+  createdById   String
+  reviewedById  String?
+  reviewedAt    DateTime?
+  publishedAt   DateTime?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  createdBy     User                   @relation("PropertyOfferingCreator", fields: [createdById], references: [id])
+  reviewedBy    User?                  @relation("PropertyOfferingReviewer", fields: [reviewedById], references: [id])
+  units         PropertyUnit[]
+  @@index([status, category, city])
+  @@index([createdById, createdAt])
+}
+
+model PropertyUnit {
+  id               String             @id @default(uuid())
+  offeringId       String
+  unitNumber       String
+  length           Decimal?           @db.Decimal(12, 3)
+  width            Decimal?           @db.Decimal(12, 3)
+  area             Decimal?           @db.Decimal(14, 3)
+  areaUnit         PropertyAreaUnit   @default(SQ_FT)
+  facing           String?
+  roadWidth        Decimal?           @db.Decimal(10, 2)
+  floorLabel       String?
+  builtUpArea      Decimal?           @db.Decimal(14, 3)
+  askingPrice      Decimal?           @db.Decimal(14, 2)
+  pricePerUnit     Decimal?           @db.Decimal(14, 2)
+  taxes            Decimal            @default(0) @db.Decimal(14, 2)
+  additionalCharges Decimal           @default(0) @db.Decimal(14, 2)
+  status           PropertyUnitStatus @default(AVAILABLE)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  offering         PropertyOffering   @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  @@unique([offeringId, unitNumber])
+  @@index([offeringId, status])
 }

@@ -30,8 +30,8 @@ test("every portal form has an explicitly mapped live feedback region", async ()
   const localOnlyForms = new Set(["siteDiaryFilters"]);
   assert.deepEqual(formIds.filter(id => !localOnlyForms.has(id)).sort(), Object.keys(expected).sort());
   assert.deepEqual(formIds.filter(id => localOnlyForms.has(id)), ["siteDiaryFilters"]);
-  const statusById = new Map(tags(html, "*").map(() => []));
-  for (const tag of [...html.matchAll(/<([a-z][a-z0-9-]*)\\b[^>]*>/gi)].map(match => match[0])) {
+  const statusById = new Map();
+  for (const tag of [...html.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*>/gi)].map(match => match[0])) {
     if (attr(tag, "role") === "status") statusById.set(attr(tag, "id"), tag);
   }
   for (const [formId, statusId] of Object.entries(expected)) {
@@ -44,7 +44,7 @@ test("every portal form has an explicitly mapped live feedback region", async ()
 
 test("all live status regions across the portal declare an announcement mode", async () => {
   const html = await read("portal.html");
-  const statusTags = [...html.matchAll(/<([a-z][a-z0-9-]*)\\b[^>]*role="status"[^>]*>/gi)].map(match => match[0]);
+  const statusTags = [...html.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*role="status"[^>]*>/gi)].map(match => match[0]);
   assert.ok(statusTags.length >= 18, "expected status regions for key portal states");
   for (const tag of statusTags) {
     assert.equal(attr(tag, "aria-live"), "polite", "status region missing aria-live: " + tag);

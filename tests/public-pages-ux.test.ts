@@ -19,7 +19,10 @@ test("public enquiry form announces pending, success and error feedback accessib
 test("mobile navigation exposes its expanded state and controlled menu ID", async () => {
   const [html, js] = await Promise.all([read("index.html"), read("app.js")]);
   assert.match(html, /class="menu-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="mobileNavigation"/);
-  assert.match(js, /nav\.id = "mobileNavigation"/);
+  assert.match(html, /<nav id="mobileNavigation"[^>]*hidden><\/nav>/);
+  assert.match(js, /const mobileNav = document\.getElementById\("mobileNavigation"\)/);
+  assert.match(js, /mobileNav\.hidden = false/);
+  assert.match(js, /mobileNav\.hidden = true/);
   assert.match(js, /menu\.setAttribute\("aria-expanded", "true"\)/);
   assert.match(js, /menu\.setAttribute\("aria-expanded", "false"\)/);
   assert.match(js, /menu\.setAttribute\("aria-label", "Close menu"\)/);

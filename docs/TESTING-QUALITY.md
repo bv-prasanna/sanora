@@ -47,6 +47,7 @@ CI provisions a disposable PostgreSQL 16 service, applies the Prisma schema and 
 - Purchase-order draft/submit/approval, maker-checker rejection, over-receipt rejection, partial/final receipts and quantity reconciliation.
 - Labour capture, self-approval rejection, supervisor approval, pending-ledger handoff and separate Finance posting.
 - Safety inspection visibility, checklist completion, allowed state transitions and locked passed-inspection edits.
+- Document upload permission boundaries, unsupported file-type rejection (415), site-photo/update linkage validation (400) and storage-not-configured failure (503), without making external object-storage calls.
 
 These tests use disposable records and do not call live payment or messaging providers.
 
@@ -66,7 +67,7 @@ The exact status is part of the API contract; UI messages should preserve the se
 
 ## Remaining quality milestones
 
-1. Complete DB-backed document upload, private download and storage permission/failure tests; verify real bucket policies and malware scanning in a configured environment.
+1. Complete upload completion and private-download tests against a configured object store; verify real bucket policies, malware scanning and customer/staff object permissions in a configured environment.
 2. Add more negative and concurrent transition tests across inspections, top-ups, procurement and project access.
 3. Add real-browser E2E for public enquiry, customer activation, staff login, customer portal and responsive navigation. Static HTML contracts are not visual E2E.
 4. Test email/WhatsApp delivery, retries, webhooks and notification dead-letter handling in provider sandboxes.

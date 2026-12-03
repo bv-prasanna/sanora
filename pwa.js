@@ -18,10 +18,21 @@
   });
   button?.addEventListener("click", async () => {
     if (!installPrompt) return;
-    installPrompt.prompt();
-    await installPrompt.userChoice;
+    const promptEvent = installPrompt;
     installPrompt = null;
-    button.hidden = true;
+    button.disabled = true;
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (status) status.textContent = choice?.outcome === "accepted"
+        ? "Sanora Spaces is being installed on your device…"
+        : "Installation was cancelled. You can install Sanora Spaces later from your browser menu.";
+    } catch {
+      if (status) status.textContent = "The install prompt could not be opened. Use your browser menu to install Sanora Spaces.";
+    } finally {
+      button.hidden = true;
+      button.disabled = false;
+    }
   });
   window.addEventListener("appinstalled", () => {
     if (button) button.hidden = true;

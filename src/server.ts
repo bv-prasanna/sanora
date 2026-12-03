@@ -292,6 +292,9 @@ app.post("/api/properties/:id/review", authenticate, allow(...propertyReviewerRo
   const body = z.object({ decision: z.enum(["APPROVE", "REJECT"]), notes: z.string().trim().min(3).max(1000).optional() }).superRefine((value, ctx) => {
     if (value.decision === "REJECT" && !value.notes) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a property offering.", path: ["notes"] });
   }).parse(req.body);
+  const current = await prisma.propertyOffering.findUnique({ where: { id }, select: { id: true, createdById: true, status: true } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+  if (current.createdById === req.user!.id) return res.status(403).json({ error: { code: "PROPERTY_MAKER_CANNOT_REVIEW", message: "The person who created this property offering cannot review it." } });
   const status = body.decision === "APPROVE" ? PropertyOfferingStatus.APPROVED : PropertyOfferingStatus.REJECTED;
   const result = await prisma.$transaction(async tx => {
     const updated = await tx.propertyOffering.updateMany({
@@ -520,6 +523,9 @@ app.post("/api/property-schemes/:id/review", authenticate, allow(...propertyRevi
   const body = z.object({ decision: z.enum(["APPROVE", "REJECT"]), notes: z.string().trim().min(3).max(1000).optional() }).superRefine((value, ctx) => {
     if (value.decision === "REJECT" && !value.notes) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a property scheme.", path: ["notes"] });
   }).parse(req.body);
+  const current = await prisma.propertyScheme.findUnique({ where: { id }, select: { id: true, createdById: true } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_SCHEME_NOT_FOUND", message: "Property scheme was not found." } });
+  if (current.createdById === req.user!.id) return res.status(403).json({ error: { code: "PROPERTY_SCHEME_MAKER_CANNOT_REVIEW", message: "The person who created this property scheme cannot review it." } });
   const status = body.decision === "APPROVE" ? PropertySchemeStatus.APPROVED : PropertySchemeStatus.REJECTED;
   const result = await prisma.$transaction(async tx => {
     const updated = await tx.propertyScheme.updateMany({ where: { id, status: PropertySchemeStatus.IN_REVIEW }, data: { status, reviewNotes: body.notes, reviewedById: req.user!.id, reviewedAt: new Date() } });

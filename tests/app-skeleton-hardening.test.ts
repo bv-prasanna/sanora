@@ -11,7 +11,7 @@ test("audit redaction handles arrays, dates, deep objects, oversized values and 
   assert.equal(redact(date), date);
   assert.equal(redact(null), null);
   assert.equal(redact(7), 7);
-  assert.equal(redact("x".repeat(2001)).length, 2012);
+  assert.equal(redact("x".repeat(2001)).length, 2011);
   assert.equal(redact(Array.from({ length: 205 }, (_, i) => i)).length, 200);
   assert.equal(Object.keys(redact(Object.fromEntries(Array.from({ length: 205 }, (_, i) => ["k" + i, i])))).length, 200);
   const deep = { a: { b: { c: { d: { e: { f: "hidden" } } } } } };

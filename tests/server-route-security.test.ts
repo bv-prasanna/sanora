@@ -28,6 +28,13 @@ test("every API route is explicitly public or protected by authentication", asyn
   assert.deepEqual(discoveredPublic, [...publicRoutes].sort(), "the public-route allowlist must exactly match registered routes");
 });
 
+test("customer scope decisions use an explicit customer role gate rather than staff edit permission", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  const declaration = source.split("\n").find(line => line.includes('app.patch("/api/scope-changes/:id/customer-decision"'));
+  assert.ok(declaration?.includes("authenticate") && declaration.includes("requireRole(UserRole.CUSTOMER)"));
+  assert.equal(declaration?.includes("allow(UserRole.CUSTOMER)"), false);
+});
+
 test("terminal 404 and error middleware are registered after every API route", async () => {
   const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
   const routePattern = /^app\.(get|post|patch|put|delete)\("/gm;

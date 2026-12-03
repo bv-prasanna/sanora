@@ -1038,7 +1038,7 @@
     row.append(wrapper);
     return input;
   }
-  function addSchemeLine() {
+  function addSchemeLine(initial = {}) {
     const container = $("#propertySchemeLines");
     const row = document.createElement("div");
     row.className = "scheme-line-row";
@@ -1062,6 +1062,15 @@
     suggestedInput.min = "0.01";
     const maxInput = schemeLineField(flexible, "Maximum contribution (₹)", "maximumAmount", "number");
     maxInput.min = "0.01";
+    lineLabel.value = initial.label || "";
+    lineType.value = initial.lineType || "RECURRING";
+    frequency.value = initial.frequency || "MONTHLY";
+    count.value = String(initial.installmentCount ?? 12);
+    offset.value = String(initial.dueOffsetDays ?? 30);
+    fixed.value = initial.fixedAmount === null || initial.fixedAmount === undefined ? "" : String(initial.fixedAmount);
+    minInput.value = initial.minimumAmount === null || initial.minimumAmount === undefined ? "" : String(initial.minimumAmount);
+    suggestedInput.value = initial.suggestedAmount === null || initial.suggestedAmount === undefined ? "" : String(initial.suggestedAmount);
+    maxInput.value = initial.maximumAmount === null || initial.maximumAmount === undefined ? "" : String(initial.maximumAmount);
     row.append(flexible);
     const remove = document.createElement("button");
     remove.type = "button";
@@ -1071,9 +1080,12 @@
     row.append(remove);
     const sync = () => {
       const isLump = lineType.value === "LUMP_SUM";
-      frequency.value = isLump ? "ONCE" : "MONTHLY";
+      if (isLump) { frequency.value = "ONCE"; count.value = "1"; }
+      else {
+        if (frequency.value === "ONCE") frequency.value = "MONTHLY";
+        if (count.value === "1") count.value = "12";
+      }
       frequency.disabled = isLump;
-      count.value = isLump ? "1" : (count.value === "1" ? "12" : count.value);
       count.disabled = isLump;
       const fixedMode = $("#propertySchemePlanType").value === "FIXED";
       fixed.closest(".scheme-line-field").hidden = !fixedMode;
@@ -1155,7 +1167,10 @@
       card.append(lines);
       const actions = document.createElement("div");
       actions.className = "property-actions";
-      if (adminRole && ["DRAFT", "REJECTED"].includes(scheme.status)) actions.append(propertySchemeActionButton("Submit for review", scheme.id, "submit"));
+      if (adminRole && ["DRAFT", "REJECTED"].includes(scheme.status)) {
+        actions.append(propertyActionButton("Edit plan", () => editPropertyScheme(scheme)));
+        actions.append(propertySchemeActionButton("Submit for review", scheme.id, "submit"));
+      }
       if (reviewerRole && scheme.status === "IN_REVIEW") {
         actions.append(propertySchemeReviewButton(scheme.id, "APPROVE"));
         actions.append(propertySchemeRejectForm(scheme.id));
@@ -1164,6 +1179,22 @@
       if (actions.childElementCount) card.append(actions);
       container.append(card);
     });
+  }
+  function editPropertyScheme(scheme) {
+    const form = $("#propertySchemeCreateForm");
+    form.dataset.editId = scheme.id;
+    $("#propertySchemeOffering").value = scheme.offeringId;
+    $("#propertySchemeOffering").disabled = true;
+    $("#propertySchemeCode").value = scheme.code;
+    $("#propertySchemeCode").disabled = true;
+    $("#propertySchemeName").value = scheme.name;
+    $("#propertySchemePlanType").value = scheme.planType;
+    $("#propertySchemeTotalPrice").value = scheme.totalPrice;
+    $("#propertySchemeDescription").value = scheme.description || "";
+    $("#propertySchemeLines").replaceChildren();
+    scheme.lines.forEach(line => addSchemeLine(line));
+    $("#propertySchemeSubmit").textContent = "Update scheme draft";
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function propertySchemeActionButton(label, schemeId, action) {
     return propertyActionButton(label, async () => {
@@ -1722,25 +1753,32 @@
       return line;
     });
     const offeringId = String(form.get("offeringId") || "");
-    if (!offeringId) return message("#propertySchemeMessage", "Select an approved property offering.", "error");
+    const editId = formElement.dataset.editId;
+    if (!editId && !offeringId) return message("#propertySchemeMessage", "Select an approved property offering.", "error");
     if (!lines.length) return message("#propertySchemeMessage", "Add at least one payment schedule line.", "error");
     const button = $("#propertySchemeSubmit");
-    button.disabled = true; button.textContent = "Saving plan…";
+    button.disabled = true; button.textContent = editId ? "Updating plan…" : "Saving plan…";
+    const payload = {
+      name: form.get("name"), description: form.get("description") || undefined,
+      planType, totalPrice: Number(form.get("totalPrice")), lines
+    };
+    if (!editId) payload.code = form.get("code");
     try {
-      const result = await api("/properties/" + encodeURIComponent(offeringId) + "/schemes", {
-        method: "POST",
-        body: JSON.stringify({
-          code: form.get("code"), name: form.get("name"), description: form.get("description") || undefined,
-          planType, totalPrice: Number(form.get("totalPrice")), lines
-        })
+      const result = await api(editId ? "/property-schemes/" + encodeURIComponent(editId) : "/properties/" + encodeURIComponent(offeringId) + "/schemes", {
+        method: editId ? "PATCH" : "POST",
+        body: JSON.stringify(payload)
       });
-      message("#propertySchemeMessage", result.message || "Payment plan draft created.", "info");
+      message("#propertySchemeMessage", result.message || "Payment plan draft saved.", "info");
+      delete formElement.dataset.editId;
+      $("#propertySchemeOffering").disabled = false;
+      $("#propertySchemeCode").disabled = false;
       formElement.reset();
       $("#propertySchemeLines").replaceChildren();
       addSchemeLine();
+      button.textContent = "Save scheme draft";
       await loadPropertySchemes();
     } catch (error) { message("#propertySchemeMessage", error.message, "error"); }
-    finally { button.disabled = false; button.textContent = "Save scheme draft"; }
+    finally { button.disabled = false; }
   });
   addSchemeLine();
   $("#propertyCreateForm").addEventListener("submit", async event => {

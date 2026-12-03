@@ -16,6 +16,8 @@ test("database-backed API covers login, project access and scope-change consent/
   const customerEmail = "integration-customer-" + suffix + "@sanora.test";
   let staffId = "";
   let customerId = "";
+  let financeMakerId = "";
+  let financeCheckerId = "";
   let projectId = "";
   let server: import("node:http").Server | undefined;
 
@@ -30,6 +32,14 @@ test("database-backed API covers login, project access and scope-change consent/
       data: { name: "Integration Customer", email: customerEmail, passwordHash, role: UserRole.CUSTOMER, active: true }
     });
     customerId = customer.id;
+    const financeMaker = await prisma.user.create({
+      data: { name: "Integration Finance Maker", email: "integration-finance-maker-" + suffix + "@sanora.test", passwordHash, role: UserRole.FINANCE, active: true }
+    });
+    financeMakerId = financeMaker.id;
+    const financeChecker = await prisma.user.create({
+      data: { name: "Integration Finance Checker", email: "integration-finance-checker-" + suffix + "@sanora.test", passwordHash, role: UserRole.FINANCE, active: true }
+    });
+    financeCheckerId = financeChecker.id;
 
     const { app } = await import("../../dist/src/server.js");
     server = app.listen(0);
@@ -55,6 +65,19 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(customerLogin.status, 200);
     const customerSession = await customerLogin.json() as { token: string };
     assert.ok(customerSession.token);
+
+    const financeMakerLogin = await request("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email: financeMaker.email, password })
+    });
+    assert.equal(financeMakerLogin.status, 200);
+    const financeMakerSession = await financeMakerLogin.json() as { token: string };
+    assert.ok(financeMakerSession.token);
+    const financeCheckerLogin = await request("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email: financeChecker.email, password })
+    });
+    assert.equal(financeCheckerLogin.status, 200);
+    const financeCheckerSession = await financeCheckerLogin.json() as { token: string };
+    assert.ok(financeCheckerSession.token);
 
     const createdProject = await request("/api/projects", {
       method: "POST",
@@ -176,19 +199,88 @@ test("database-backed API covers login, project access and scope-change consent/
     });
     assert.equal(duplicateReference.status, 409);
 
+    const expenseSubmission = await request("/api/projects/" + projectId + "/ledger", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + financeMakerSession.token, "Idempotency-Key": "expense-" + suffix },
+      body: JSON.stringify({
+        type: "MATERIAL_EXPENSE", amount: 1250, description: "Integration test material invoice",
+        vendorOrWorker: "Integration Materials", invoiceNumber: "INV-" + suffix
+      })
+    });
+    assert.equal(expenseSubmission.status, 201);
+    const submittedExpense = await expenseSubmission.json() as { entry: { id: string; status: string } };
+    assert.equal(submittedExpense.entry.status, "PENDING");
+
+    const missingIdempotency = await request("/api/projects/" + projectId + "/ledger", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + financeMakerSession.token },
+      body: JSON.stringify({ type: "MATERIAL_EXPENSE", amount: 1, description: "Missing idempotency header" })
+    });
+    assert.equal(missingIdempotency.status, 400);
+    assert.equal((await missingIdempotency.json() as { error: { code: string } }).error.code, "IDEMPOTENCY_KEY_REQUIRED");
+
+    const selfApproval = await request("/api/ledger/" + submittedExpense.entry.id + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeMakerSession.token }
+    });
+    assert.equal(selfApproval.status, 403);
+    assert.equal((await selfApproval.json() as { error: { code: string } }).error.code, "EXPENSE_SELF_APPROVAL_BLOCKED");
+
+    const expenseApproval = await request("/api/ledger/" + submittedExpense.entry.id + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(expenseApproval.status, 200);
+    const approvedExpense = await expenseApproval.json() as { entry: { status: string; approvedById: string } };
+    assert.equal(approvedExpense.entry.status, "APPROVED");
+    assert.equal(approvedExpense.entry.approvedById, financeCheckerId);
+
+    const sameCheckerPosting = await request("/api/ledger/" + submittedExpense.entry.id + "/post", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(sameCheckerPosting.status, 403);
+    assert.equal((await sameCheckerPosting.json() as { error: { code: string } }).error.code, "EXPENSE_POSTER_MUST_DIFFER_FROM_APPROVER");
+
+    const expensePosting = await request("/api/ledger/" + submittedExpense.entry.id + "/post", {
+      method: "POST", headers: { Authorization: "Bearer " + financeMakerSession.token }
+    });
+    assert.equal(expensePosting.status, 200);
+    const postedExpense = await expensePosting.json() as { entry: { status: string } };
+    assert.equal(postedExpense.entry.status, "POSTED");
+
+    const duplicateExpensePosting = await request("/api/ledger/" + submittedExpense.entry.id + "/post", {
+      method: "POST", headers: { Authorization: "Bearer " + financeMakerSession.token }
+    });
+    assert.equal(duplicateExpensePosting.status, 409);
+
+    const expenseLedger = await request("/api/projects/" + projectId + "/ledger", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(expenseLedger.status, 200);
+    const expenseLedgerData = await expenseLedger.json() as {
+      entries: Array<{ status: string; type: string; amount: string | number }>;
+      summary: { fundsReceived: string | number; actualExpenses: string | number; availableFunds: string | number };
+    };
+    assert.equal(expenseLedgerData.entries.length, 2);
+    assert.equal(expenseLedgerData.entries.filter(entry => entry.status === "POSTED").length, 2);
+    assert.equal(Number(expenseLedgerData.summary.fundsReceived), 5000);
+    assert.equal(Number(expenseLedgerData.summary.actualExpenses), 1250);
+    assert.equal(Number(expenseLedgerData.summary.availableFunds), 3750);
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });
     assert.equal(auditCount, 3);
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
-    if (staffId || customerId) {
-      await prisma.auditLog.deleteMany({ where: { actorId: { in: [staffId, customerId].filter(Boolean) } } });
-      await prisma.notification.deleteMany({ where: { recipientId: { in: [staffId, customerId].filter(Boolean) } } });
+    const userIds = [staffId, customerId, financeMakerId, financeCheckerId].filter(Boolean);
+    if (userIds.length) {
+      await prisma.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
+      await prisma.notification.deleteMany({ where: { recipientId: { in: userIds } } });
     }
     if (projectId) await prisma.project.deleteMany({ where: { id: projectId } });
     if (staffId) await prisma.user.deleteMany({ where: { id: staffId } });
     if (customerId) await prisma.user.deleteMany({ where: { id: customerId } });
+    if (financeMakerId) await prisma.user.deleteMany({ where: { id: financeMakerId } });
+    if (financeCheckerId) await prisma.user.deleteMany({ where: { id: financeCheckerId } });
     await prisma.$disconnect();
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;
     if (previousSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previousSecret;

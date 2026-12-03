@@ -127,3 +127,57 @@
 .scope-status[data-status="APPROVED"] { background: #e8f1e8; color: #416b48; }
 .scope-status[data-status="REJECTED"], .scope-status[data-customer-decision="DECLINED"] { background: #f7eae7; color: #965246; }
 .scope-status[data-status="SUBMITTED"][data-customer-decision="PENDING"] { background: #f5f0e3; color: #80683e; }
+
+
+/* Property catalogue and unit inventory */
+.property-inventory { margin: 1.25rem 0; }
+.property-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin: 1rem 0; padding: 1rem; border: 1px solid var(--border, #dfe5ee); border-radius: 14px; background: var(--surface-soft, #f7f9fc); }
+.property-form h4 { grid-column: 1 / -1; margin: 0; color: var(--ink, #24352d); }
+.property-form > div { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.property-form .property-wide { grid-column: 1 / -1; }
+.property-form input, .property-form select, .property-form textarea { width: 100%; min-width: 0; }
+.property-form button { justify-self: start; min-width: 180px; }
+.property-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.property-card { display: grid; align-content: start; gap: .6rem; padding: 1rem; border: 1px solid var(--border, #dfe5ee); border-radius: 14px; background: var(--surface, #fff); min-width: 0; }
+.property-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .7rem; }
+.property-card-head h4 { margin: 0; color: var(--ink, #24352d); font: 700 1rem "Manrope", sans-serif; }
+.property-status { flex: 0 0 auto; padding: .3rem .55rem; border-radius: 999px; background: #edf1ed; color: #4b6251; font-size: .68rem; font-weight: 700; }
+.property-status[data-status="PUBLISHED"] { background: #e5f2e9; color: #326746; }
+.property-status[data-status="REJECTED"], .property-status[data-status="SUSPENDED"] { background: #f8e9e6; color: #965246; }
+.property-status[data-status="IN_REVIEW"] { background: #f6f0e2; color: #80683e; }
+.property-meta, .property-description, .property-unit-summary { margin: 0; color: var(--muted, #64748b); font-size: .82rem; line-height: 1.5; }
+.property-unit-list { display: grid; gap: .35rem; margin-top: .2rem; }
+.property-unit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .6rem; padding: .55rem .65rem; border-radius: 9px; background: var(--surface-soft, #f7f9fc); font-size: .75rem; }
+.property-unit-row span { min-width: 0; overflow-wrap: anywhere; }
+.property-unit-row strong { color: var(--ink, #24352d); font-size: .75rem; }
+.property-unit-row small { color: var(--muted, #64748b); }
+.property-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .25rem; }
+.property-actions button { min-height: 36px; padding: .5rem .75rem; }
+@media (max-width: 900px) {
+  .property-list { grid-template-columns: 1fr; }
+  .property-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .property-form { grid-template-columns: 1fr; padding: .8rem; }
+  .property-form .property-wide { grid-column: auto; }
+  .property-card-head { align-items: flex-start; }
+  .property-unit-row { grid-template-columns: 1fr auto; }
+  .property-unit-row small { grid-column: 1 / -1; }
+}
+
+.property-unit-status-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1.4fr) auto; align-items: end; gap: .4rem; grid-column: 1 / -1; padding-top: .45rem; border-top: 1px solid var(--border, #dfe5ee); }
+.property-unit-status-form label { color: var(--muted, #64748b); font-size: .68rem; }
+.property-unit-status-form select, .property-unit-status-form input { width: 100%; min-width: 0; padding: .45rem; font-size: .72rem; }
+.property-unit-status-form button { min-height: 32px; padding: .4rem .6rem; font-size: .7rem; }
+@media (max-width: 640px) {
+  .property-unit-status-form { grid-template-columns: 1fr; }
+}
+
+.property-reject-form { display: grid; grid-template-columns: minmax(180px, 1fr) auto; gap: .35rem; align-items: end; width: 100%; padding-top: .5rem; }
+.property-reject-form label { grid-column: 1 / -1; color: var(--muted, #64748b); font-size: .7rem; }
+.property-reject-form textarea { width: 100%; min-width: 0; min-height: 52px; padding: .5rem; font: inherit; font-size: .75rem; }
+.property-reject-form button { min-height: 36px; padding: .45rem .65rem; font-size: .72rem; }
+@media (max-width: 640px) {
+  .property-reject-form { grid-template-columns: 1fr; }
+  .property-reject-form label { grid-column: auto; }
+}

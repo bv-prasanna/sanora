@@ -811,6 +811,204 @@
   $("#sendReceptionEmail").addEventListener("click", () => sendReceptionMessage("EMAIL"));
   $("#sendReceptionWhatsApp").addEventListener("click", () => sendReceptionMessage("WHATSAPP"));
   $("#refreshReceptionHistory").addEventListener("click", () => loadReceptionHistory().catch(error => message("#receptionMessage", error.message, "error")));
+  async function loadProperties() {
+    const result = await api("/properties");
+    renderProperties(result.properties || []);
+  }
+  function propertyActionButton(label, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-action";
+    button.textContent = label;
+    button.addEventListener("click", action);
+    return button;
+  }
+  function renderProperties(properties) {
+    const container = $("#propertyList");
+    container.replaceChildren();
+    setText("#propertyCount", properties.length + " OFFERINGS");
+    const adminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
+    const draftOfferings = properties.filter(property => ["DRAFT", "REJECTED"].includes(property.status));
+    const offeringSelect = $("#propertyUnitOffering");
+    offeringSelect.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Select draft offering";
+    offeringSelect.append(placeholder);
+    draftOfferings.forEach(property => {
+      const option = document.createElement("option");
+      option.value = property.id;
+      option.textContent = property.code + " · " + property.name;
+      offeringSelect.append(option);
+    });
+    $("#propertyUnitForm").hidden = !adminRole || draftOfferings.length === 0;
+    if (!properties.length) return empty(container, currentUser?.role === "CUSTOMER" ? "No published property offerings are available right now." : "No property offerings have been created yet.");
+    properties.forEach(property => {
+      const card = document.createElement("article");
+      card.className = "property-card";
+      const head = document.createElement("div");
+      head.className = "property-card-head";
+      const title = document.createElement("h4");
+      title.textContent = property.name;
+      const status = document.createElement("span");
+      status.className = "property-status";
+      status.dataset.status = property.status;
+      status.textContent = titleCase(property.status);
+      head.append(title, status);
+      const meta = document.createElement("p");
+      meta.className = "property-meta";
+      meta.textContent = [property.code, titleCase(property.category), property.locality, property.city, property.state].filter(Boolean).join(" · ");
+      card.append(head, meta);
+      if (property.description) {
+        const description = document.createElement("p");
+        description.className = "property-description";
+        description.textContent = property.description;
+        card.append(description);
+      }
+      const units = property.units || [];
+      const availableCount = units.filter(unit => unit.status === "AVAILABLE").length;
+      const summary = document.createElement("p");
+      summary.className = "property-unit-summary";
+      summary.textContent = units.length + " unit(s) listed · " + availableCount + " available";
+      card.append(summary);
+      if (units.length) {
+        const unitList = document.createElement("div");
+        unitList.className = "property-unit-list";
+        units.forEach(unit => {
+          const item = document.createElement("div");
+          item.className = "property-unit-row";
+          const details = document.createElement("span");
+          details.textContent = unit.unitNumber + (unit.area ? " · " + Number(unit.area).toLocaleString("en-IN") + " " + titleCase(unit.areaUnit) : "") + (unit.facing ? " · " + unit.facing + " facing" : "");
+          const price = document.createElement("strong");
+          price.textContent = unit.askingPrice === null || unit.askingPrice === undefined ? "Price on request" : money(unit.askingPrice);
+          const unitStatus = document.createElement("small");
+          unitStatus.textContent = titleCase(unit.status);
+          item.append(details, price, unitStatus);
+          if (adminRole && property.status === "PUBLISHED") {
+            const nextStatuses = {
+              AVAILABLE: ["RESERVED", "BLOCKED", "WITHDRAWN"],
+              RESERVED: ["AVAILABLE", "BOOKED", "BLOCKED"],
+              BOOKED: ["AVAILABLE", "SOLD"],
+              BLOCKED: ["AVAILABLE", "WITHDRAWN"],
+              SOLD: [],
+              WITHDRAWN: []
+            };
+            const allowed = nextStatuses[unit.status] || [];
+            if (allowed.length) {
+              const statusForm = document.createElement("form");
+              statusForm.className = "property-unit-status-form";
+              const statusLabel = document.createElement("label");
+              statusLabel.htmlFor = "property-unit-status-" + unit.id;
+              statusLabel.textContent = "New status";
+              const statusSelect = document.createElement("select");
+              statusSelect.id = statusLabel.htmlFor;
+              statusSelect.name = "status";
+              allowed.forEach(nextStatus => {
+                const option = document.createElement("option");
+                option.value = nextStatus;
+                option.textContent = titleCase(nextStatus);
+                statusSelect.append(option);
+              });
+              const reasonLabel = document.createElement("label");
+              reasonLabel.htmlFor = "property-unit-reason-" + unit.id;
+              reasonLabel.textContent = "Reason";
+              const reasonInput = document.createElement("input");
+              reasonInput.id = reasonLabel.htmlFor;
+              reasonInput.name = "reason";
+              reasonInput.required = true;
+              reasonInput.minLength = 3;
+              reasonInput.maxLength = 500;
+              reasonInput.placeholder = "Enter the reason for this status change";
+              const updateButton = document.createElement("button");
+              updateButton.type = "submit";
+              updateButton.textContent = "Update status";
+              statusForm.append(statusLabel, statusSelect, reasonLabel, reasonInput, updateButton);
+              statusForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                const values = new FormData(statusForm);
+                updateButton.disabled = true;
+                updateButton.textContent = "Updating…";
+                try {
+                  const result = await api("/property-units/" + encodeURIComponent(unit.id) + "/status", {
+                    method: "POST",
+                    body: JSON.stringify({ status: values.get("status"), reason: values.get("reason") })
+                  });
+                  message("#propertyMessage", result.message || "Property unit status updated.", "info");
+                  await loadProperties();
+                } catch (error) {
+                  message("#propertyMessage", error.message, "error");
+                  updateButton.disabled = false;
+                  updateButton.textContent = "Update status";
+                }
+              });
+              item.append(statusForm);
+            }
+          }
+          unitList.append(item);
+        });
+        card.append(unitList);
+      }
+      const actions = document.createElement("div");
+      actions.className = "property-actions";
+      if (adminRole && ["DRAFT", "REJECTED"].includes(property.status)) actions.append(propertyActionButton("Submit for review", () => propertyAction(property.id, "submit")));
+      if (["SUPER_ADMIN", "DIRECTOR"].includes(currentUser?.role) && property.status === "IN_REVIEW") {
+        actions.append(propertyActionButton("Approve offering", () => reviewProperty(property.id)));
+        const rejectForm = document.createElement("form");
+        rejectForm.className = "property-reject-form";
+        const rejectLabel = document.createElement("label");
+        rejectLabel.htmlFor = "property-rejection-" + property.id;
+        rejectLabel.textContent = "Reason to return";
+        const rejectNotes = document.createElement("textarea");
+        rejectNotes.id = rejectLabel.htmlFor;
+        rejectNotes.name = "notes";
+        rejectNotes.required = true;
+        rejectNotes.minLength = 3;
+        rejectNotes.maxLength = 1000;
+        rejectNotes.rows = 2;
+        rejectNotes.placeholder = "Explain what needs to be corrected";
+        const rejectButton = document.createElement("button");
+        rejectButton.type = "submit";
+        rejectButton.textContent = "Return for correction";
+        rejectForm.append(rejectLabel, rejectNotes, rejectButton);
+        rejectForm.addEventListener("submit", async event => {
+          event.preventDefault();
+          rejectButton.disabled = true;
+          rejectButton.textContent = "Submitting…";
+          try {
+            const result = await api("/properties/" + encodeURIComponent(property.id) + "/review", {
+              method: "POST", body: JSON.stringify({ decision: "REJECT", notes: rejectNotes.value.trim() })
+            });
+            message("#propertyMessage", result.message || "Property offering returned for correction.", "info");
+            await loadProperties();
+          } catch (error) {
+            message("#propertyMessage", error.message, "error");
+            rejectButton.disabled = false;
+            rejectButton.textContent = "Return for correction";
+          }
+        });
+        actions.append(rejectForm);
+      }
+      if (["SUPER_ADMIN", "DIRECTOR"].includes(currentUser?.role) && property.status === "APPROVED") actions.append(propertyActionButton("Publish offering", () => propertyAction(property.id, "publish")));
+      if (actions.childElementCount) card.append(actions);
+      container.append(card);
+    });
+  }
+  async function propertyAction(propertyId, action) {
+    try {
+      const result = await api("/properties/" + encodeURIComponent(propertyId) + "/" + action, { method: "POST", body: "{}" });
+      message("#propertyMessage", result.message || "Property offering updated.", "info");
+      if (propertyReadRole) await loadProperties();
+    } catch (error) { message("#propertyMessage", error.message, "error"); }
+  }
+  async function reviewProperty(propertyId) {
+    try {
+      const result = await api("/properties/" + encodeURIComponent(propertyId) + "/review", {
+        method: "POST", body: JSON.stringify({ decision: "APPROVE" })
+      });
+      message("#propertyMessage", result.message || "Property offering approved.", "info");
+      await loadProperties();
+    } catch (error) { message("#propertyMessage", error.message, "error"); }
+  }
   async function enterWorkspace() {
     show("dashboard");
     document.body.classList.toggle("front-desk-mode", currentUser?.role === "FRONT_DESK");
@@ -841,11 +1039,18 @@
     const documentUploadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "PROCUREMENT", "SITE_ENGINEER", "FINANCE"].includes(currentUser?.role);
     $("#documentUploadForm").hidden = !documentUploadRole;
     $("#documentVisibilityLabel").hidden = !managerRole;
+    const propertyReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "SALES", "FRONT_DESK", "SITE_ENGINEER", "PROCUREMENT", "FINANCE", "AUDITOR", "CUSTOMER"].includes(currentUser?.role);
+    $("#propertyNavLink").hidden = !propertyReadRole;
+    $("#propertyInventory").hidden = !propertyReadRole;
+    const propertyAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
+    $("#propertyCreateForm").hidden = !propertyAdminRole;
+    $("#propertyUnitForm").hidden = !propertyAdminRole;
     $("#siteUpdateVisibilityLabel").hidden = !managerRole;
     $("#milestoneVisibilityLabel").hidden = !managerRole;
     $("#taskVisibilityLabel").hidden = !managerRole;
     try {
       await loadProjects();
+      await loadProperties();
       if (currentUser?.role !== "CUSTOMER" && currentUser?.role !== "FRONT_DESK") await loadOperationsSummary();
       const leadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SALES"].includes(currentUser?.role);
       $("#leadInbox").hidden = !leadRole;
@@ -1265,6 +1470,58 @@
   });
   $("#siteDiaryFilters").addEventListener("reset", () => {
     window.setTimeout(() => renderSiteUpdates(currentSiteUpdates).catch(error => empty($("#siteUpdateList"), error.message)), 0);
+  });
+  $("#propertyCreateForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const latitude = form.get("latitude"), longitude = form.get("longitude");
+    if ((String(latitude || "").trim() === "") !== (String(longitude || "").trim() === "")) {
+      message("#propertyMessage", "Enter both latitude and longitude, or leave both blank.", "error");
+      return;
+    }
+    const button = $("#propertyCreateButton");
+    button.disabled = true; button.textContent = "Saving draft…";
+    try {
+      const result = await api("/properties", {
+        method: "POST",
+        body: JSON.stringify({
+          code: form.get("code"), name: form.get("name"), category: form.get("category"),
+          description: form.get("description") || undefined, address: form.get("address") || undefined,
+          locality: form.get("locality") || undefined, city: form.get("city"), state: form.get("state"),
+          latitude: String(latitude || "").trim() ? Number(latitude) : undefined,
+          longitude: String(longitude || "").trim() ? Number(longitude) : undefined
+        })
+      });
+      message("#propertyMessage", result.message || "Property draft created.", "info");
+      formElement.reset();
+      await loadProperties();
+    } catch (error) { message("#propertyMessage", error.message, "error"); }
+    finally { button.disabled = false; button.textContent = "Save draft offering"; }
+  });
+  $("#propertyUnitForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const numberOrUndefined = value => String(value || "").trim() === "" ? undefined : Number(value);
+    const offeringId = String(form.get("offeringId") || "");
+    if (!offeringId) return message("#propertyUnitMessage", "Select a draft offering first.", "error");
+    const button = $("#propertyUnitSubmit");
+    button.disabled = true; button.textContent = "Adding unit…";
+    try {
+      const result = await api("/properties/" + encodeURIComponent(offeringId) + "/units", {
+        method: "POST",
+        body: JSON.stringify({
+          unitNumber: form.get("unitNumber"), area: numberOrUndefined(form.get("area")),
+          areaUnit: form.get("areaUnit"), facing: form.get("facing") || undefined,
+          roadWidth: numberOrUndefined(form.get("roadWidth")), askingPrice: numberOrUndefined(form.get("askingPrice"))
+        })
+      });
+      message("#propertyUnitMessage", result.message || "Property unit added.", "info");
+      formElement.reset();
+      await loadProperties();
+    } catch (error) { message("#propertyUnitMessage", error.message, "error"); }
+    finally { button.disabled = false; button.textContent = "Add property unit"; }
   });
   $("#logoutButton").addEventListener("click", () => signOut());
   $("#year").textContent = new Date().getFullYear();

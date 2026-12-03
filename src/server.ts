@@ -5,7 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
@@ -174,6 +174,207 @@ app.get("/api/auth/me", authenticate, asyncRoute(async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, name: true, email: true, role: true, active: true } });
   if (!user?.active) return res.status(401).json({ error: { code: "ACCOUNT_DISABLED", message: "This account is not active." } });
   return res.json({ user });
+}));
+
+const propertyAdminRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS];
+const propertyReviewerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR];
+const propertyReadRoles: UserRole[] = [...propertyAdminRoles, UserRole.SALES, UserRole.FRONT_DESK, UserRole.SITE_ENGINEER, UserRole.PROCUREMENT, UserRole.FINANCE, UserRole.AUDITOR, UserRole.CUSTOMER];
+
+const propertyOfferingCreateSchema = z.object({
+  code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
+  name: z.string().trim().min(3).max(160),
+  category: z.nativeEnum(PropertyCategory),
+  description: z.string().trim().max(2000).optional(),
+  address: z.string().trim().max(300).optional(),
+  locality: z.string().trim().max(120).optional(),
+  city: z.string().trim().min(2).max(120),
+  state: z.string().trim().min(2).max(120),
+  country: z.string().trim().min(2).max(120).default("India"),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional()
+}).superRefine((value, ctx) => {
+  if ((value.latitude === undefined) !== (value.longitude === undefined)) ctx.addIssue({ code: "custom", message: "Latitude and longitude must be supplied together.", path: ["latitude"] });
+});
+const propertyOfferingUpdateSchema = z.object({
+  name: z.string().trim().min(3).max(160).optional(),
+  category: z.nativeEnum(PropertyCategory).optional(),
+  description: z.string().trim().max(2000).optional(),
+  address: z.string().trim().max(300).optional(),
+  locality: z.string().trim().max(120).optional(),
+  city: z.string().trim().min(2).max(120).optional(),
+  state: z.string().trim().min(2).max(120).optional(),
+  country: z.string().trim().min(2).max(120).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional()
+}).superRefine((value, ctx) => {
+  if ((value.latitude === undefined) !== (value.longitude === undefined)) ctx.addIssue({ code: "custom", message: "Latitude and longitude must be supplied together.", path: ["latitude"] });
+});
+const propertyUnitCreateSchema = z.object({
+  unitNumber: z.string().trim().min(1).max(40),
+  length: z.number().positive().max(100000).optional(),
+  width: z.number().positive().max(100000).optional(),
+  area: z.number().positive().max(100000000).optional(),
+  areaUnit: z.nativeEnum(PropertyAreaUnit).default(PropertyAreaUnit.SQ_FT),
+  facing: z.string().trim().max(40).optional(),
+  roadWidth: z.number().positive().max(10000).optional(),
+  floorLabel: z.string().trim().max(60).optional(),
+  builtUpArea: z.number().positive().max(100000000).optional(),
+  askingPrice: z.number().nonnegative().max(100000000000).optional(),
+  pricePerUnit: z.number().nonnegative().max(100000000).optional(),
+  taxes: z.number().nonnegative().max(1000000000).default(0),
+  additionalCharges: z.number().nonnegative().max(1000000000).default(0)
+});
+const propertyUnitUpdateSchema = propertyUnitCreateSchema.partial().omit({ unitNumber: true });
+
+app.get("/api/properties", authenticate, asyncRoute(async (req, res) => {
+  if (!propertyReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "PROPERTY_ACCESS_DENIED", message: "You do not have permission to view property inventory." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const properties = await prisma.propertyOffering.findMany({
+    where: customerView ? { status: PropertyOfferingStatus.PUBLISHED } : undefined,
+    orderBy: { updatedAt: "desc" },
+    include: { units: { where: customerView ? { status: PropertyUnitStatus.AVAILABLE } : undefined, orderBy: { unitNumber: "asc" } } }
+  });
+  return res.json({ properties });
+}));
+app.get("/api/properties/:id", authenticate, asyncRoute(async (req, res) => {
+  if (!propertyReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "PROPERTY_ACCESS_DENIED", message: "You do not have permission to view property inventory." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER;
+  const property = await prisma.propertyOffering.findFirst({
+    where: { id: routeParam(req, "id"), ...(customerView ? { status: PropertyOfferingStatus.PUBLISHED } : {}) },
+    include: { units: { where: customerView ? { status: PropertyUnitStatus.AVAILABLE } : undefined, orderBy: { unitNumber: "asc" } } }
+  });
+  if (!property) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+  return res.json({ property });
+}));
+app.post("/api/properties", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const body = propertyOfferingCreateSchema.parse(req.body);
+  const property = await prisma.$transaction(async tx => {
+    const created = await tx.propertyOffering.create({ data: { ...body, createdById: req.user!.id } });
+    await audit(tx, req.user!.id, "PROPERTY_OFFERING_CREATED", "PropertyOffering", created.id, { code: created.code, category: created.category });
+    return created;
+  });
+  return res.status(201).json({ property, message: "Property offering created as draft." });
+}));
+app.patch("/api/properties/:id", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = propertyOfferingUpdateSchema.parse(req.body);
+  if (Object.keys(body).length === 0) return res.status(400).json({ error: { code: "EMPTY_PROPERTY_UPDATE", message: "Provide at least one property field to update." } });
+  const current = await prisma.propertyOffering.findUnique({ where: { id } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+  if (current.status !== PropertyOfferingStatus.DRAFT && current.status !== PropertyOfferingStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_OFFERING_LOCKED", message: "Only draft or rejected property offerings can be edited." } });
+  const property = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyOffering.update({ where: { id }, data: body });
+    await audit(tx, req.user!.id, "PROPERTY_OFFERING_UPDATED", "PropertyOffering", id, { fields: Object.keys(body) });
+    return updated;
+  });
+  return res.json({ property, message: "Property offering updated." });
+}));
+app.post("/api/properties/:id/submit", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyOffering.updateMany({
+      where: { id, status: { in: [PropertyOfferingStatus.DRAFT, PropertyOfferingStatus.REJECTED] } },
+      data: { status: PropertyOfferingStatus.IN_REVIEW, reviewNotes: null, reviewedById: null, reviewedAt: null }
+    });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_OFFERING_SUBMITTED", "PropertyOffering", id, { status: PropertyOfferingStatus.IN_REVIEW });
+    return updated;
+  });
+  if (!result.count) {
+    const exists = await prisma.propertyOffering.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+    return res.status(409).json({ error: { code: "INVALID_PROPERTY_TRANSITION", message: "Only draft or rejected property offerings can be submitted for review." } });
+  }
+  const property = await prisma.propertyOffering.findUniqueOrThrow({ where: { id } });
+  return res.json({ property, message: "Property offering submitted for review." });
+}));
+app.post("/api/properties/:id/review", authenticate, allow(...propertyReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ decision: z.enum(["APPROVE", "REJECT"]), notes: z.string().trim().min(3).max(1000).optional() }).superRefine((value, ctx) => {
+    if (value.decision === "REJECT" && !value.notes) ctx.addIssue({ code: "custom", message: "A reason is required when rejecting a property offering.", path: ["notes"] });
+  }).parse(req.body);
+  const status = body.decision === "APPROVE" ? PropertyOfferingStatus.APPROVED : PropertyOfferingStatus.REJECTED;
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyOffering.updateMany({
+      where: { id, status: PropertyOfferingStatus.IN_REVIEW },
+      data: { status, reviewNotes: body.notes, reviewedById: req.user!.id, reviewedAt: new Date() }
+    });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_OFFERING_REVIEWED", "PropertyOffering", id, { decision: body.decision, notes: body.notes });
+    return updated;
+  });
+  if (!result.count) {
+    const exists = await prisma.propertyOffering.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+    return res.status(409).json({ error: { code: "PROPERTY_NOT_AWAITING_REVIEW", message: "Only property offerings awaiting review can be reviewed." } });
+  }
+  const property = await prisma.propertyOffering.findUniqueOrThrow({ where: { id } });
+  return res.json({ property, message: body.decision === "APPROVE" ? "Property offering approved." : "Property offering returned with a reason." });
+}));
+app.post("/api/properties/:id/publish", authenticate, allow(...propertyReviewerRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyOffering.updateMany({
+      where: { id, status: PropertyOfferingStatus.APPROVED },
+      data: { status: PropertyOfferingStatus.PUBLISHED, publishedAt: new Date() }
+    });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_OFFERING_PUBLISHED", "PropertyOffering", id, {});
+    return updated;
+  });
+  if (!result.count) {
+    const exists = await prisma.propertyOffering.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+    return res.status(409).json({ error: { code: "PROPERTY_NOT_APPROVED", message: "Only approved property offerings can be published." } });
+  }
+  const property = await prisma.propertyOffering.findUniqueOrThrow({ where: { id } });
+  return res.json({ property, message: "Property offering published to the customer portal." });
+}));
+app.post("/api/properties/:id/units", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const offeringId = routeParam(req, "id");
+  const body = propertyUnitCreateSchema.parse(req.body);
+  const offering = await prisma.propertyOffering.findUnique({ where: { id: offeringId }, select: { id: true, status: true } });
+  if (!offering) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
+  if (offering.status !== PropertyOfferingStatus.DRAFT && offering.status !== PropertyOfferingStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_UNITS_LOCKED", message: "Add or change inventory before submitting the offering for review." } });
+  const unit = await prisma.$transaction(async tx => {
+    const created = await tx.propertyUnit.create({ data: { ...body, offeringId } });
+    await audit(tx, req.user!.id, "PROPERTY_UNIT_CREATED", "PropertyUnit", created.id, { offeringId, unitNumber: created.unitNumber });
+    return created;
+  });
+  return res.status(201).json({ unit, message: "Property unit added to the draft offering." });
+}));
+app.patch("/api/property-units/:id", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = propertyUnitUpdateSchema.parse(req.body);
+  if (Object.keys(body).length === 0) return res.status(400).json({ error: { code: "EMPTY_PROPERTY_UNIT_UPDATE", message: "Provide at least one unit field to update." } });
+  const current = await prisma.propertyUnit.findUnique({ where: { id }, include: { offering: { select: { status: true } } } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_UNIT_NOT_FOUND", message: "Property unit was not found." } });
+  if (current.offering.status !== PropertyOfferingStatus.DRAFT && current.offering.status !== PropertyOfferingStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_UNITS_LOCKED", message: "Property units are locked after the offering is submitted for review." } });
+  const unit = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyUnit.update({ where: { id }, data: body });
+    await audit(tx, req.user!.id, "PROPERTY_UNIT_UPDATED", "PropertyUnit", id, { fields: Object.keys(body) });
+    return updated;
+  });
+  return res.json({ unit, message: "Property unit updated." });
+}));
+app.post("/api/property-units/:id/status", authenticate, allow(...propertyAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ status: z.nativeEnum(PropertyUnitStatus), reason: z.string().trim().min(3).max(500) }).parse(req.body);
+  const current = await prisma.propertyUnit.findUnique({ where: { id }, include: { offering: { select: { status: true } } } });
+  if (!current) return res.status(404).json({ error: { code: "PROPERTY_UNIT_NOT_FOUND", message: "Property unit was not found." } });
+  if (current.offering.status !== PropertyOfferingStatus.PUBLISHED) return res.status(409).json({ error: { code: "PROPERTY_NOT_PUBLISHED", message: "Unit availability can change only after the offering is published." } });
+  const transitions: Record<PropertyUnitStatus, PropertyUnitStatus[]> = {
+    AVAILABLE: [PropertyUnitStatus.RESERVED, PropertyUnitStatus.BLOCKED, PropertyUnitStatus.WITHDRAWN],
+    RESERVED: [PropertyUnitStatus.AVAILABLE, PropertyUnitStatus.BOOKED, PropertyUnitStatus.BLOCKED],
+    BOOKED: [PropertyUnitStatus.AVAILABLE, PropertyUnitStatus.SOLD],
+    SOLD: [], BLOCKED: [PropertyUnitStatus.AVAILABLE, PropertyUnitStatus.WITHDRAWN], WITHDRAWN: []
+  };
+  if (!transitions[current.status].includes(body.status)) return res.status(409).json({ error: { code: "INVALID_PROPERTY_UNIT_TRANSITION", message: "This unit cannot move from " + current.status + " to " + body.status + "." } });
+  const result = await prisma.$transaction(async tx => {
+    const updated = await tx.propertyUnit.updateMany({ where: { id, status: current.status }, data: { status: body.status } });
+    if (updated.count) await audit(tx, req.user!.id, "PROPERTY_UNIT_STATUS_CHANGED", "PropertyUnit", id, { from: current.status, to: body.status, reason: body.reason });
+    return updated;
+  });
+  if (!result.count) return res.status(409).json({ error: { code: "PROPERTY_UNIT_CHANGED", message: "This unit was updated by another user. Refresh before trying again." } });
+  const unit = await prisma.propertyUnit.findUniqueOrThrow({ where: { id } });
+  return res.json({ unit, message: "Property unit status updated." });
 }));
 
 app.get("/api/projects", authenticate, asyncRoute(async (req, res) => {

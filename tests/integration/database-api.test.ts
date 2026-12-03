@@ -25,6 +25,7 @@ test("database-backed API covers login, project access and scope-change consent/
   let otherProjectId = "";
   let projectId = "";
   let vendorId = "";
+  let propertyId = "";
   let server: import("node:http").Server | undefined;
 
   try {
@@ -674,6 +675,157 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(linkedSitePhoto.status, 503);
     assert.equal((await linkedSitePhoto.json() as { error: { code: string } }).error.code, "DOCUMENT_STORAGE_NOT_CONFIGURED");
 
+    const customerPropertyCreate = await request("/api/properties", {
+      method: "POST", headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ code: "CUST-" + suffix, name: "Customer property attempt", category: "PLOT", city: "Bengaluru", state: "Karnataka" })
+    });
+    assert.equal(customerPropertyCreate.status, 403);
+
+    const invalidPropertyCoordinates = await request("/api/properties", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ code: "BAD-" + suffix, name: "Invalid coordinates", category: "PLOT", city: "Bengaluru", state: "Karnataka", latitude: 12.9 })
+    });
+    assert.equal(invalidPropertyCoordinates.status, 400);
+    assert.equal((await invalidPropertyCoordinates.json() as { error: { code: string } }).error.code, "VALIDATION_ERROR");
+
+    const propertyCreate = await request("/api/properties", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        code: "BLR-" + suffix, name: "Integration Residential Layout", category: "LAYOUT",
+        description: "Integration-only property inventory fixture.", address: "Test address",
+        locality: "Test locality", city: "Bengaluru", state: "Karnataka", latitude: 12.9716, longitude: 77.5946
+      })
+    });
+    assert.equal(propertyCreate.status, 201);
+    const createdProperty = await propertyCreate.json() as { property: { id: string; status: string; country: string } };
+    propertyId = createdProperty.property.id;
+    assert.equal(createdProperty.property.status, "DRAFT");
+    assert.equal(createdProperty.property.country, "India");
+
+    const firstPropertyUnit = await request("/api/properties/" + propertyId + "/units", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ unitNumber: "A-101", area: 1200, areaUnit: "SQ_FT", facing: "East", roadWidth: 30, askingPrice: 6500000 })
+    });
+    assert.equal(firstPropertyUnit.status, 201);
+    const firstUnit = await firstPropertyUnit.json() as { unit: { id: string; status: string } };
+    assert.equal(firstUnit.unit.status, "AVAILABLE");
+
+    const secondPropertyUnit = await request("/api/properties/" + propertyId + "/units", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ unitNumber: "A-102", area: 1200, areaUnit: "SQ_FT", facing: "North", askingPrice: 6600000 })
+    });
+    assert.equal(secondPropertyUnit.status, 201);
+
+    const duplicatePropertyUnit = await request("/api/properties/" + propertyId + "/units", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ unitNumber: "A-101", area: 1200 })
+    });
+    assert.equal(duplicatePropertyUnit.status, 409);
+    assert.equal((await duplicatePropertyUnit.json() as { error: { code: string } }).error.code, "DUPLICATE_REQUEST");
+
+    const invalidPropertyUnit = await request("/api/properties/" + propertyId + "/units", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ unitNumber: "A-103", area: -1 })
+    });
+    assert.equal(invalidPropertyUnit.status, 400);
+
+    const customerDraftProperties = await request("/api/properties", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerDraftProperties.status, 200);
+    assert.equal((await customerDraftProperties.json() as { properties: unknown[] }).properties.length, 0);
+
+    const customerDraftProperty = await request("/api/properties/" + propertyId, {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerDraftProperty.status, 404);
+
+    const propertySubmit = await request("/api/properties/" + propertyId + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(propertySubmit.status, 200);
+    assert.equal((await propertySubmit.json() as { property: { status: string } }).property.status, "IN_REVIEW");
+
+    const lockedPropertyEdit = await request("/api/properties/" + propertyId, {
+      method: "PATCH", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ description: "Should not be editable while under review." })
+    });
+    assert.equal(lockedPropertyEdit.status, 409);
+    assert.equal((await lockedPropertyEdit.json() as { error: { code: string } }).error.code, "PROPERTY_OFFERING_LOCKED");
+
+    const lockedUnitAdd = await request("/api/properties/" + propertyId + "/units", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ unitNumber: "A-104", area: 1000 })
+    });
+    assert.equal(lockedUnitAdd.status, 409);
+    assert.equal((await lockedUnitAdd.json() as { error: { code: string } }).error.code, "PROPERTY_UNITS_LOCKED");
+
+    const financePropertyReview = await request("/api/properties/" + propertyId + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token },
+      body: JSON.stringify({ decision: "APPROVE" })
+    });
+    assert.equal(financePropertyReview.status, 403);
+
+    const missingPropertyRejectionReason = await request("/api/properties/" + propertyId + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "REJECT" })
+    });
+    assert.equal(missingPropertyRejectionReason.status, 400);
+
+    const propertyReview = await request("/api/properties/" + propertyId + "/review", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ decision: "APPROVE", notes: "Integration fixture reviewed." })
+    });
+    assert.equal(propertyReview.status, 200);
+    assert.equal((await propertyReview.json() as { property: { status: string } }).property.status, "APPROVED");
+
+    const propertyPublish = await request("/api/properties/" + propertyId + "/publish", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(propertyPublish.status, 200);
+    assert.equal((await propertyPublish.json() as { property: { status: string } }).property.status, "PUBLISHED");
+
+    const duplicatePropertyPublish = await request("/api/properties/" + propertyId + "/publish", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(duplicatePropertyPublish.status, 409);
+    assert.equal((await duplicatePropertyPublish.json() as { error: { code: string } }).error.code, "PROPERTY_NOT_APPROVED");
+
+    const reservePropertyUnit = await request("/api/property-units/" + firstUnit.unit.id + "/status", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ status: "RESERVED", reason: "Customer reservation workflow test." })
+    });
+    assert.equal(reservePropertyUnit.status, 200);
+    const bookPropertyUnit = await request("/api/property-units/" + firstUnit.unit.id + "/status", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ status: "BOOKED", reason: "Booking confirmed in integration fixture." })
+    });
+    assert.equal(bookPropertyUnit.status, 200);
+    const sellPropertyUnit = await request("/api/property-units/" + firstUnit.unit.id + "/status", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ status: "SOLD", reason: "Sale completed in integration fixture." })
+    });
+    assert.equal(sellPropertyUnit.status, 200);
+
+    const invalidSoldUnitTransition = await request("/api/property-units/" + firstUnit.unit.id + "/status", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ status: "AVAILABLE", reason: "Invalid transition attempt." })
+    });
+    assert.equal(invalidSoldUnitTransition.status, 409);
+    assert.equal((await invalidSoldUnitTransition.json() as { error: { code: string } }).error.code, "INVALID_PROPERTY_UNIT_TRANSITION");
+
+    const customerPublishedProperties = await request("/api/properties", {
+      headers: { Authorization: "Bearer " + customerSession.token }
+    });
+    assert.equal(customerPublishedProperties.status, 200);
+    const customerPropertyData = await customerPublishedProperties.json() as {
+      properties: Array<{ id: string; status: string; units: Array<{ unitNumber: string; status: string }> }>
+    };
+    assert.equal(customerPropertyData.properties.length, 1);
+    assert.equal(customerPropertyData.properties[0]?.id, propertyId);
+    assert.deepEqual(customerPropertyData.properties[0]?.units.map(unit => unit.unitNumber), ["A-102"]);
+    assert.ok(customerPropertyData.properties[0]?.units.every(unit => unit.status === "AVAILABLE"));
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });
@@ -686,6 +838,7 @@ test("database-backed API covers login, project access and scope-change consent/
       await prisma.notification.deleteMany({ where: { recipientId: { in: userIds } } });
     }
     if (projectId) await prisma.project.deleteMany({ where: { id: projectId } });
+    if (propertyId) await prisma.propertyOffering.deleteMany({ where: { id: propertyId } });
     if (otherProjectId) await prisma.project.deleteMany({ where: { id: otherProjectId } });
     if (vendorId) await prisma.vendor.deleteMany({ where: { id: vendorId } });
     if (staffId) await prisma.user.deleteMany({ where: { id: staffId } });

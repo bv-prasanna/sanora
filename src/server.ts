@@ -12,6 +12,7 @@ import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from 
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { calculateProjectBalance, type PostedLedgerLine } from "./domain/ledger-balance.js";
 import { calculateWeightedProgress } from "./domain/weighted-progress.js";
+import { validateScopeChangeReview, validateCustomerScopeDecision } from "./domain/scope-change.js";
 import { isMakerCheckerValid } from "./domain/separation-of-duties.js";
 import { hasSanoraPermission, redactAuditMetadata, estimateProjectTotal, validateProjectTransition, validateTaskTransition, validateMilestoneTransition } from "./skeleton/policies.mjs";
 

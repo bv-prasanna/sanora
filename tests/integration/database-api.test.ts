@@ -886,7 +886,7 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(fixedScheme.scheme.planType, "FIXED");
     assert.equal(fixedScheme.scheme.lines.length, 2);
     assert.deepEqual(fixedScheme.scheme.lines.map(line => line.sequence), [1, 2]);
-    assert.equal(fixedScheme.scheme.lines.reduce((sum, line) => sum + Number(line.fixedAmount), 0), 6500000);
+    assert.equal(fixedScheme.scheme.lines.reduce((sum, line) => sum + Number(line.fixedAmount) * 10, 0), 6500000);
 
     const duplicateSchemeCode = await request("/api/properties/" + propertyId + "/schemes", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token },

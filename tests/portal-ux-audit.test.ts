@@ -58,3 +58,25 @@ test("portal feedback helper writes plain text and status regions cover operatio
   }
   assert.match(css, /@media/);
 });
+
+
+test("every portal input, select and textarea has an accessible name", async () => {
+  const { html } = await portalFiles();
+  const controls = [...html.matchAll(/<(input|select|textarea)\b([^>]*)>/gi)];
+  const accessibleNames = controls.map(match => {
+    const id = match[2].match(/\bid="([^"]+)"/)[1];
+    const beforeControl = html.slice(0, match.index);
+    return html.includes('for="' + id + '"') ||
+      beforeControl.lastIndexOf("<label") > beforeControl.lastIndexOf("</label>");
+  });
+  assert.equal(accessibleNames.length, controls.length);
+  assert.ok(accessibleNames.every(Boolean), "all portal form controls must be labelled");
+});
+
+test("every portal button has a non-empty accessible name", async () => {
+  const { html } = await portalFiles();
+  const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)];
+  const accessibleNames = buttons.map(match => match[2].replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#\d+;|&[a-z]+;/gi, " ").trim());
+  assert.equal(accessibleNames.length, buttons.length);
+  assert.ok(accessibleNames.every(name => name.length > 0), "icon-only and action buttons must expose an accessible name");
+});

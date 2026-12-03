@@ -8,6 +8,7 @@ test("database-backed API covers login, project access and scope-change consent/
 }, async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousSecret = process.env.JWT_SECRET;
+  const previousS3Bucket = process.env.S3_BUCKET;
   process.env.NODE_ENV = "test";
   process.env.JWT_SECRET = "sanora-database-integration-secret-at-least-32-chars";
   const prisma = new PrismaClient();
@@ -541,6 +542,38 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(lockedInspectionEdit.status, 409);
     assert.equal((await lockedInspectionEdit.json() as { error: { code: string } }).error.code, "INSPECTION_LOCKED");
 
+    const customerDocumentUpload = await request("/api/projects/" + projectId + "/documents/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + customerSession.token },
+      body: JSON.stringify({ fileName: "customer.pdf", contentType: "application/pdf", sizeBytes: 1024 })
+    });
+    assert.equal(customerDocumentUpload.status, 403);
+
+    const unsupportedDocument = await request("/api/projects/" + projectId + "/documents/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ fileName: "unsafe.bin", contentType: "application/octet-stream", sizeBytes: 1024 })
+    });
+    assert.equal(unsupportedDocument.status, 415);
+    assert.equal((await unsupportedDocument.json() as { error: { code: string } }).error.code, "DOCUMENT_TYPE_NOT_ALLOWED");
+
+    const sitePhotoWithoutUpdate = await request("/api/projects/" + projectId + "/documents/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ fileName: "site.jpg", contentType: "image/jpeg", sizeBytes: 1024, category: "SITE_PHOTO" })
+    });
+    assert.equal(sitePhotoWithoutUpdate.status, 400);
+    assert.equal((await sitePhotoWithoutUpdate.json() as { error: { code: string } }).error.code, "SITE_PHOTO_UPDATE_REQUIRED");
+
+    process.env.S3_BUCKET = "";
+    const storageNotConfigured = await request("/api/projects/" + projectId + "/documents/upload-url", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({ fileName: "project-plan.pdf", contentType: "application/pdf", sizeBytes: 1024 })
+    });
+    assert.equal(storageNotConfigured.status, 503);
+    assert.equal((await storageNotConfigured.json() as { error: { code: string } }).error.code, "DOCUMENT_STORAGE_NOT_CONFIGURED");
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });
@@ -564,5 +597,6 @@ test("database-backed API covers login, project access and scope-change consent/
     await prisma.$disconnect();
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;
     if (previousSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previousSecret;
+    if (previousS3Bucket === undefined) delete process.env.S3_BUCKET; else process.env.S3_BUCKET = previousS3Bucket;
   }
 });

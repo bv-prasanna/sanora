@@ -60,6 +60,10 @@ const allow = (...roles: UserRole[]) => (req: AuthedRequest, res: Response, next
   if (!req.user || !roles.includes(req.user.role) || !hasSanoraPermission([req.user.role], "edit")) return res.status(403).json({ error: { code: "ACCESS_DENIED", message: "You do not have permission to perform this action." } });
   next();
 };
+const requireRole = (...roles: UserRole[]) => (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({ error: { code: "ACCESS_DENIED", message: "You do not have permission to perform this action." } });
+  next();
+};
 const allowView = (...roles: UserRole[]) => (req: AuthedRequest, res: Response, next: NextFunction) => {
   if (!req.user || !roles.includes(req.user.role) || !hasSanoraPermission([req.user.role], "view")) return res.status(403).json({ error: { code: "ACCESS_DENIED", message: "You do not have permission to view this information." } });
   next();
@@ -1661,7 +1665,7 @@ app.patch("/api/scope-changes/:id/review", authenticate, allow(...scopeChangeRol
   return res.json({ scopeChange: saved, message: body.status === "APPROVED" ? "Scope change internally approved. Update the project plan and estimate before execution." : "Scope change rejected." });
 }));
 
-app.patch("/api/scope-changes/:id/customer-decision", authenticate, allow(UserRole.CUSTOMER), asyncRoute(async (req, res) => {
+app.patch("/api/scope-changes/:id/customer-decision", authenticate, requireRole(UserRole.CUSTOMER), asyncRoute(async (req, res) => {
   const id = routeParam(req, "id");
   const current = await prisma.scopeChangeRequest.findUnique({ where: { id }, include: { project: { select: { customerId: true } } } });
   if (!current || current.project.customerId !== req.user!.id) return res.status(404).json({ error: { code: "SCOPE_CHANGE_NOT_FOUND", message: "Scope change was not found." } });

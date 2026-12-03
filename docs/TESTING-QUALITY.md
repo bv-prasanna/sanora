@@ -14,7 +14,7 @@ npm test
 npm run test:coverage
 ```
 
-Both commands compile TypeScript first. The test command runs the Node unit suite, HTTP smoke tests for API health/security headers/auth guards, and JavaScript syntax checks. The coverage command runs the same suite with Node's built-in coverage instrumentation and enforces minimum **98% line, branch and function coverage**.
+Both commands compile TypeScript and copy the required runtime ES modules into `dist/` first. This also validates the production start artifact's shared-policy module layout. The test command runs the Node unit suite, HTTP smoke tests for API health/security headers/auth guards, and JavaScript syntax checks. The coverage command runs the same suite with Node's built-in coverage instrumentation and enforces minimum **98% line, branch and function coverage**.
 
 Thresholds can be raised with `COVERAGE_LINES`, `COVERAGE_BRANCHES` and `COVERAGE_FUNCTIONS`.
 

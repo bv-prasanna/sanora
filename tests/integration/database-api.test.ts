@@ -881,12 +881,12 @@ test("database-backed API covers login, project access and scope-change consent/
       })
     });
     assert.equal(fixedSchemeCreate.status, 201);
-    const fixedScheme = await fixedSchemeCreate.json() as { scheme: { id: string; status: string; planType: string; lines: Array<{ sequence: number; fixedAmount: string | number }> } };
+    const fixedScheme = await fixedSchemeCreate.json() as { scheme: { id: string; status: string; planType: string; lines: Array<{ sequence: number; fixedAmount: string | number; installmentCount: number }> } };
     assert.equal(fixedScheme.scheme.status, "DRAFT");
     assert.equal(fixedScheme.scheme.planType, "FIXED");
     assert.equal(fixedScheme.scheme.lines.length, 2);
     assert.deepEqual(fixedScheme.scheme.lines.map(line => line.sequence), [1, 2]);
-    assert.equal(fixedScheme.scheme.lines.reduce((sum, line) => sum + Number(line.fixedAmount) * 10, 0), 6500000);
+    assert.equal(fixedScheme.scheme.lines.reduce((sum, line) => sum + Number(line.fixedAmount) * line.installmentCount, 0), 6500000);
 
     const duplicateSchemeCode = await request("/api/properties/" + propertyId + "/schemes", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token },

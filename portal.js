@@ -564,7 +564,7 @@
       container.append(card);
     });
   }
-  function renderProject(project, ledger, orders, labour, updates, inspections, workPlan, financeQueue, statement) {
+  function renderProject(project, ledger, orders, labour, updates, scopeChanges, inspections, workPlan, financeQueue, statement) {
     const summary = ledger.summary || {};
     setText("#projectCode", project.code);
     setText("#projectName", project.name);
@@ -641,7 +641,7 @@
     populatePlanningForms(members.members || [], workPlan.milestones || []);
     populateVendorSelect(vendorsResult.vendors || []);
     renderProjectTeam(members.members || [], staffDirectory.staff || []);
-    renderProject(projectResult.project, ledger, orders, labour, updates, inspections, workPlan, financeQueue, statementResult.statement);
+    renderProject(projectResult.project, ledger, orders, labour, updates, scopeChanges, inspections, workPlan, financeQueue, statementResult.statement);
   }
   async function loadCustomers() {
     const result = await api("/customers");

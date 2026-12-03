@@ -63,25 +63,20 @@ test("portal feedback helper writes plain text and status regions cover operatio
 test("every portal input, select and textarea has an accessible name", async () => {
   const { html } = await portalFiles();
   const controls = [...html.matchAll(/<(input|select|textarea)\b([^>]*)>/gi)];
-  const failures = controls.map(match => {
-    const attrs = match[2] || "";
-    const id = attrs.match(/\bid="([^"]+)"/)?.[1] || "";
-    const hasAriaName = /\baria-label=|\baria-labelledby=/.test(attrs);
-    const hasLabel = html.includes('for="' + id + '"');
+  const accessibleNames = controls.map(match => {
+    const id = match[2].match(/\bid="([^"]+)"/)[1];
     const beforeControl = html.slice(0, match.index);
-    const hasWrappingLabel = beforeControl.lastIndexOf("<label") > beforeControl.lastIndexOf("</label>");
-    return id + ":" + (hasAriaName || hasLabel || hasWrappingLabel);
-  }).filter(result => result.endsWith(":false"));
-  assert.deepEqual(failures, [], "all portal form controls must be labelled");
+    return html.includes('for="' + id + '"') ||
+      beforeControl.lastIndexOf("<label") > beforeControl.lastIndexOf("</label>");
+  });
+  assert.equal(accessibleNames.length, controls.length);
+  assert.ok(accessibleNames.every(Boolean), "all portal form controls must be labelled");
 });
 
 test("every portal button has a non-empty accessible name", async () => {
   const { html } = await portalFiles();
   const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)];
-  const failures = buttons.filter(match => {
-    const attrs = match[1] || "";
-    const content = (match[2] || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#\d+;|&[a-z]+;/gi, " ").trim();
-    return !/\baria-label=|\btitle=/.test(attrs) && !content;
-  }).map(match => match[0]);
-  assert.deepEqual(failures, [], "icon-only and action buttons must expose an accessible name");
+  const accessibleNames = buttons.map(match => match[2].replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#\d+;|&[a-z]+;/gi, " ").trim());
+  assert.equal(accessibleNames.length, buttons.length);
+  assert.ok(accessibleNames.every(name => name.length > 0), "icon-only and action buttons must expose an accessible name");
 });

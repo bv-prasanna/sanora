@@ -1158,7 +1158,7 @@
       if (adminRole && ["DRAFT", "REJECTED"].includes(scheme.status)) actions.append(propertySchemeActionButton("Submit for review", scheme.id, "submit"));
       if (reviewerRole && scheme.status === "IN_REVIEW") {
         actions.append(propertySchemeReviewButton(scheme.id, "APPROVE"));
-        actions.append(propertySchemeReviewButton(scheme.id, "REJECT"));
+        actions.append(propertySchemeRejectForm(scheme.id));
       }
       if (reviewerRole && scheme.status === "APPROVED") actions.append(propertySchemeActionButton("Publish payment plan", scheme.id, "publish"));
       if (actions.childElementCount) card.append(actions);
@@ -1175,19 +1175,53 @@
     });
   }
   function propertySchemeReviewButton(schemeId, decision) {
-    return propertyActionButton(decision === "APPROVE" ? "Approve plan" : "Return plan", async () => {
-      let notes;
-      if (decision === "REJECT") {
-        notes = window.prompt("Reason for returning this payment plan:");
-        if (!notes || notes.trim().length < 3) return message("#propertySchemeMessage", "Enter a reason of at least 3 characters.", "error");
-      }
+    return propertyActionButton("Approve plan", async () => {
       try {
-        const result = await api("/property-schemes/" + encodeURIComponent(schemeId) + "/review", { method: "POST", body: JSON.stringify({ decision, notes }) });
-        message("#propertySchemeMessage", result.message || "Payment plan reviewed.", "info");
+        const result = await api("/property-schemes/" + encodeURIComponent(schemeId) + "/review", {
+          method: "POST", body: JSON.stringify({ decision })
+        });
+        message("#propertySchemeMessage", result.message || "Payment plan approved.", "info");
         await loadPropertySchemes();
       } catch (error) { message("#propertySchemeMessage", error.message, "error"); }
     });
   }
+  function propertySchemeRejectForm(schemeId) {
+    const form = document.createElement("form");
+    form.className = "property-reject-form";
+    const label = document.createElement("label");
+    label.htmlFor = "property-scheme-rejection-" + schemeId;
+    label.textContent = "Reason to return";
+    const notes = document.createElement("textarea");
+    notes.id = label.htmlFor;
+    notes.name = "notes";
+    notes.required = true;
+    notes.minLength = 3;
+    notes.maxLength = 1000;
+    notes.rows = 2;
+    notes.placeholder = "Explain what needs to be corrected";
+    const button = document.createElement("button");
+    button.type = "submit";
+    button.textContent = "Return plan for correction";
+    form.append(label, notes, button);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      button.disabled = true;
+      button.textContent = "Submitting…";
+      try {
+        const result = await api("/property-schemes/" + encodeURIComponent(schemeId) + "/review", {
+          method: "POST", body: JSON.stringify({ decision: "REJECT", notes: notes.value.trim() })
+        });
+        message("#propertySchemeMessage", result.message || "Payment plan returned for correction.", "info");
+        await loadPropertySchemes();
+      } catch (error) {
+        message("#propertySchemeMessage", error.message, "error");
+        button.disabled = false;
+        button.textContent = "Return plan for correction";
+      }
+    });
+    return form;
+  }
+
   async function enterWorkspace() {
     show("dashboard");
     document.body.classList.toggle("front-desk-mode", currentUser?.role === "FRONT_DESK");

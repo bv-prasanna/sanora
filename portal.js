@@ -828,7 +828,7 @@
     container.replaceChildren();
     setText("#propertyCount", properties.length + " OFFERINGS");
     const adminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
-    const draftOfferings = properties.filter(property => property.status === "DRAFT");
+    const draftOfferings = properties.filter(property => ["DRAFT", "REJECTED"].includes(property.status));
     const offeringSelect = $("#propertyUnitOffering");
     offeringSelect.replaceChildren();
     const placeholder = document.createElement("option");

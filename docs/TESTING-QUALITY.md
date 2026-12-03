@@ -13,7 +13,7 @@
 
 ## Automated test results
 
-Latest verified CI run for the portal accessibility contract changes:
+Latest verified CI run including property inventory and fixed/flexible payment-plan workflows:
 
 | Suite | Result |
 |---|---:|

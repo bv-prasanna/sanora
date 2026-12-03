@@ -80,10 +80,10 @@ test("PWA announces successful installation and hides its install button", () =>
 
 function serviceWorkerHarness() {
   const listeners = new Map<string, (event: any) => void>();
-  const cacheWrites: string[] = [];
+  const cacheWrites: string[] = [];\n  let precachedAssets: string[] = [];\n  let skipWaitingCalled = false;\n  let clientsClaimed = false;
   const cacheDeletes: string[] = [];
   const cache = {
-    addAll: async (_assets: string[]) => undefined,
+    addAll: async (assets: string[]) => { precachedAssets = assets; },
     put: async (request: any) => { cacheWrites.push(typeof request === "string" ? request : request.url); },
     match: async (request: any) => request === "/offline.html" ? { offline: true } : undefined
   };
@@ -106,7 +106,7 @@ function serviceWorkerHarness() {
     addEventListener(name: string, handler: (event: any) => void) { listeners.set(name, handler); }
   };
   runInNewContext(source("service-worker.js"), { self, caches, fetch: fetcher, URL });
-  return { listeners, cacheWrites, cacheDeletes, fetchCalls, caches };
+  return { listeners, cacheWrites, cacheDeletes, fetchCalls, caches, get precachedAssets() { return precachedAssets; }, get skipWaitingCalled() { return skipWaitingCalled; }, get clientsClaimed() { return clientsClaimed; } };
 }
 
 test("service worker install pre-caches the static shell and activates immediately", async () => {
@@ -122,7 +122,7 @@ test("service worker activation removes old Sanora caches but leaves unrelated c
   let completed: Promise<any> | undefined;
   h.listeners.get("activate")?.({ waitUntil(promise: Promise<any>) { completed = promise; } });
   await completed;
-  assert.deepEqual(h.cacheDeletes, ["sanora-shell-v1", "unrelated-cache"]);
+  assert.deepEqual(h.cacheDeletes, ["sanora-shell-v1"]);
 });
 
 test("service worker never intercepts writes, API requests, signed documents or external origins", async () => {

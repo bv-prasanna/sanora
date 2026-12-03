@@ -80,7 +80,10 @@ test("PWA announces successful installation and hides its install button", () =>
 
 function serviceWorkerHarness() {
   const listeners = new Map<string, (event: any) => void>();
-  const cacheWrites: string[] = [];\n  let precachedAssets: string[] = [];\n  let skipWaitingCalled = false;\n  let clientsClaimed = false;
+  const cacheWrites: string[] = [];
+  let precachedAssets: string[] = [];
+  let skipWaitingCalled = false;
+  let clientsClaimed = false;
   const cacheDeletes: string[] = [];
   const cache = {
     addAll: async (assets: string[]) => { precachedAssets = assets; },

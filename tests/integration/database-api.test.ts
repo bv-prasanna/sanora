@@ -48,6 +48,10 @@ test("database-backed API covers login, project access and scope-change consent/
       data: { name: "Integration Finance Checker", email: "integration-finance-checker-" + suffix + "@sanora.test", passwordHash, role: UserRole.FINANCE, active: true }
     });
     financeCheckerId = financeChecker.id;
+    const director = await prisma.user.create({
+      data: { name: "Integration Property Reviewer", email: "integration-property-reviewer-" + suffix + "@sanora.test", passwordHash, role: UserRole.DIRECTOR, active: true }
+    });
+    directorId = director.id;
     const sales = await prisma.user.create({
       data: { name: "Integration Sales User", email: "integration-sales-" + suffix + "@sanora.test", passwordHash, role: UserRole.SALES, active: true }
     });
@@ -98,6 +102,12 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(financeCheckerLogin.status, 200);
     const financeCheckerSession = await financeCheckerLogin.json() as { token: string };
     assert.ok(financeCheckerSession.token);
+    const directorLogin = await request("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email: director.email, password })
+    });
+    assert.equal(directorLogin.status, 200);
+    const directorSession = await directorLogin.json() as { token: string };
+    assert.ok(directorSession.token);
     const salesLogin = await request("/api/auth/login", {
       method: "POST", body: JSON.stringify({ email: sales.email, password })
     });

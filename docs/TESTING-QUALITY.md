@@ -7,7 +7,7 @@
 
 - **Public landing page:** enquiry form has pending, success and error announcements through a polite live region; mobile navigation exposes its expanded/collapsed state.
 - **Customer activation:** missing/invalid invitation, password validation, completion and API failure feedback are exposed accessibly; invitation tokens are removed from the address bar before submission.
-- **Customer/staff portal:** all 16 server-backed forms have connected live status regions; site-diary filters are local-only. Tests also enforce unique HTML IDs, valid static JavaScript ID selectors, accessible names for every input/select/textarea and non-empty accessible names for every button.
+- **Customer/staff portal:** all 19 server-backed forms have connected live status regions; site-diary filters are local-only. Tests also enforce unique HTML IDs, valid static JavaScript ID selectors, accessible names for every input/select/textarea and non-empty accessible names for every button.
 - **PWA/offline:** tests cover service-worker registration failure, install availability, accepted/dismissed/failed install prompts, cache isolation, API/private-request bypass and offline navigation fallback.
 - **Responsive styling:** static checks confirm responsive CSS is present. These checks do not replace real-browser visual regression or device testing.
 
@@ -17,8 +17,8 @@ Latest verified CI run for the portal accessibility contract changes:
 
 | Suite | Result |
 |---|---:|
-| Full `npm test` run | 65 passed, 0 failed |
-| `npm run test:coverage` run | 63 passed, 0 failed |
+| Full `npm test` run | 66 passed, 0 failed |
+| `npm run test:coverage` run | 64 passed, 0 failed |
 
 The full test command includes the PostgreSQL-backed integration suite in `tests/integration/`. The coverage command currently runs the top-level `tests/*.test.ts` suite; it does not run the database integration test a second time.
 
@@ -29,7 +29,7 @@ Latest successful configured coverage gate:
 | Metric | Measured | Minimum |
 |---|---:|---:|
 | Line coverage | **100.00%** | 98% |
-| Branch coverage | **98.22%** | 98% |
+| Branch coverage | **98.23%** | 98% |
 | Function coverage | **99.53%** | 98% |
 
 The measured set covers the compiled domain modules, shared App Skeleton modules and top-level test files loaded by the coverage harness. The threshold is enforced by `scripts/check-coverage.mjs`.
@@ -47,6 +47,8 @@ CI provisions a disposable PostgreSQL 16 service, applies the Prisma schema and 
 - Purchase-order draft/submit/approval, maker-checker rejection, over-receipt rejection, partial/final receipts and quantity reconciliation.
 - Labour capture, self-approval rejection, supervisor approval, pending-ledger handoff and separate Finance posting.
 - Safety inspection visibility, checklist completion, allowed state transitions and locked passed-inspection edits.
+- Property offering/unit creation, draft/review/approval/publication, maker-checker separation, customer-only published inventory and AVAILABLE → RESERVED → BOOKED → SOLD transitions.
+- Fixed property plans with exact instalment arithmetic, flexible contribution bounds, recurring and lump-sum lines, rejected-plan editing/resubmission, independent review and customer-only published plan visibility.
 - Document upload permission boundaries, unsupported file-type rejection (415), site-photo/update linkage validation (400) and storage-not-configured failure (503), without making external object-storage calls.
 
 These tests use disposable records and do not call live payment or messaging providers.
@@ -68,10 +70,11 @@ The exact status is part of the API contract; UI messages should preserve the se
 ## Remaining quality milestones
 
 1. Complete upload completion and private-download tests against a configured object store; verify real bucket policies, malware scanning and customer/staff object permissions in a configured environment.
-2. Add more negative and concurrent transition tests across inspections, top-ups, procurement and project access.
-3. Add real-browser E2E for public enquiry, customer activation, staff login, customer portal and responsive navigation. Static HTML contracts are not visual E2E.
-4. Test email/WhatsApp delivery, retries, webhooks and notification dead-letter handling in provider sandboxes.
-5. Validate mobile PWA behaviour on physical Android/iOS devices. The installable PWA is not a native Android/iOS application.
-6. Complete backup/restore drills, load/performance tests, production monitoring, security review and business/legal/accounting sign-off.
+2. Implement property scheme enrolment, unit allocation, due calendars, receipts, reconciled payments, outstanding balances, cancellation/refund and accounting workflows after commercial/legal sign-off.
+3. Add more negative and concurrent transition tests across inspections, top-ups, procurement, property approvals and project access.
+4. Add real-browser E2E for public enquiry, customer activation, staff login, customer portal and responsive navigation. Static HTML contracts are not visual E2E.
+5. Test email/WhatsApp delivery, retries, webhooks and notification dead-letter handling in provider sandboxes.
+6. Validate mobile PWA behaviour on physical Android/iOS devices. The installable PWA is not a native Android/iOS application.
+7. Complete backup/restore drills, load/performance tests, production monitoring, security review and business/legal/accounting sign-off.
 
 Do not treat this report as a production-readiness certification or as a whole-product completion percentage.

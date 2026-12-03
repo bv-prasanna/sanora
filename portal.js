@@ -951,7 +951,43 @@
       const actions = document.createElement("div");
       actions.className = "property-actions";
       if (adminRole && ["DRAFT", "REJECTED"].includes(property.status)) actions.append(propertyActionButton("Submit for review", () => propertyAction(property.id, "submit")));
-      if (["SUPER_ADMIN", "DIRECTOR"].includes(currentUser?.role) && property.status === "IN_REVIEW") actions.append(propertyActionButton("Approve offering", () => reviewProperty(property.id)));
+      if (["SUPER_ADMIN", "DIRECTOR"].includes(currentUser?.role) && property.status === "IN_REVIEW") {
+        actions.append(propertyActionButton("Approve offering", () => reviewProperty(property.id)));
+        const rejectForm = document.createElement("form");
+        rejectForm.className = "property-reject-form";
+        const rejectLabel = document.createElement("label");
+        rejectLabel.htmlFor = "property-rejection-" + property.id;
+        rejectLabel.textContent = "Reason to return";
+        const rejectNotes = document.createElement("textarea");
+        rejectNotes.id = rejectLabel.htmlFor;
+        rejectNotes.name = "notes";
+        rejectNotes.required = true;
+        rejectNotes.minLength = 3;
+        rejectNotes.maxLength = 1000;
+        rejectNotes.rows = 2;
+        rejectNotes.placeholder = "Explain what needs to be corrected";
+        const rejectButton = document.createElement("button");
+        rejectButton.type = "submit";
+        rejectButton.textContent = "Return for correction";
+        rejectForm.append(rejectLabel, rejectNotes, rejectButton);
+        rejectForm.addEventListener("submit", async event => {
+          event.preventDefault();
+          rejectButton.disabled = true;
+          rejectButton.textContent = "Submitting…";
+          try {
+            const result = await api("/properties/" + encodeURIComponent(property.id) + "/review", {
+              method: "POST", body: JSON.stringify({ decision: "REJECT", notes: rejectNotes.value.trim() })
+            });
+            message("#propertyMessage", result.message || "Property offering returned for correction.", "info");
+            await loadProperties();
+          } catch (error) {
+            message("#propertyMessage", error.message, "error");
+            rejectButton.disabled = false;
+            rejectButton.textContent = "Return for correction";
+          }
+        });
+        actions.append(rejectForm);
+      }
       if (["SUPER_ADMIN", "DIRECTOR"].includes(currentUser?.role) && property.status === "APPROVED") actions.append(propertyActionButton("Publish offering", () => propertyAction(property.id, "publish")));
       if (actions.childElementCount) card.append(actions);
       container.append(card);

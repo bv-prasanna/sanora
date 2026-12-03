@@ -291,6 +291,62 @@
       container.append(card);
     });
   }
+
+  function renderScopeChanges(items) {
+    const container = $("#scopeChangeList");
+    container.replaceChildren();
+    if (!items.length) return empty(container, "No scope changes have been recorded for this project.");
+    const customer = currentUser?.role === "CUSTOMER";
+    items.forEach(item => {
+      const card = window.document.createElement("article"); card.className = "scope-change-card";
+      const heading = window.document.createElement("div"); heading.className = "scope-change-card-head";
+      const title = window.document.createElement("strong"); title.textContent = item.title;
+      const status = window.document.createElement("span"); status.className = "status-pill"; status.textContent = (item.status || "SUBMITTED").replace(/_/g, " ") + " · " + (item.customerDecision || "PENDING").replace(/_/g, " ");
+      heading.append(title, status);
+      const description = window.document.createElement("p"); description.textContent = item.description;
+      const reason = window.document.createElement("small"); reason.textContent = "Reason: " + item.reason;
+      const impact = window.document.createElement("small");
+      const cost = item.estimatedCostImpact === null || item.estimatedCostImpact === undefined ? "Cost impact not estimated" : "Estimated cost impact: " + money(item.estimatedCostImpact);
+      const days = item.estimatedDaysImpact === null || item.estimatedDaysImpact === undefined ? "Time impact not estimated" : "Estimated time impact: " + item.estimatedDaysImpact + " days";
+      impact.textContent = cost + " · " + days;
+      const created = window.document.createElement("small"); created.textContent = "Submitted " + date(item.createdAt) + (item.createdBy?.name ? " by " + item.createdBy.name : "");
+      card.append(heading, description, reason, impact, created);
+      if (customer && item.status === "SUBMITTED" && item.customerDecision === "PENDING") {
+        const actions = window.document.createElement("div"); actions.className = "scope-change-actions";
+        for (const decision of ["ACCEPTED", "DECLINED"]) {
+          const button = window.document.createElement("button"); button.type = "button"; button.className = decision === "ACCEPTED" ? "secondary-action" : "task-action"; button.textContent = decision === "ACCEPTED" ? "Accept change" : "Decline";
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            try {
+              const result = await api("/scope-changes/" + encodeURIComponent(item.id) + "/customer-decision", { method: "PATCH", body: JSON.stringify({ decision }) });
+              message("#scopeChangeMessage", result.message, "info"); await loadProject(activeProjectId);
+            } catch (error) { message("#scopeChangeMessage", error.message, "error"); button.disabled = false; }
+          });
+          actions.append(button);
+        }
+        card.append(actions);
+      }
+      const canReview = !customer && ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role) && item.status === "SUBMITTED";
+      if (canReview) {
+        const actions = window.document.createElement("div"); actions.className = "scope-change-actions";
+        for (const decision of ["APPROVED", "REJECTED"]) {
+          const button = window.document.createElement("button"); button.type = "button"; button.className = decision === "APPROVED" ? "secondary-action" : "task-action"; button.textContent = decision === "APPROVED" ? "Approve internally" : "Reject";
+          button.disabled = decision === "APPROVED" && item.customerDecision !== "ACCEPTED";
+          if (button.disabled) button.title = "Customer acceptance is required first";
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            try {
+              const result = await api("/scope-changes/" + encodeURIComponent(item.id) + "/review", { method: "PATCH", body: JSON.stringify({ status: decision }) });
+              message("#scopeChangeMessage", result.message, "info"); await loadProject(activeProjectId);
+            } catch (error) { message("#scopeChangeMessage", error.message, "error"); button.disabled = false; }
+          });
+          actions.append(button);
+        }
+        card.append(actions);
+      }
+      container.append(card);
+    });
+  }
   function renderWorkPlan(plan) {
     const summary = plan.summary || {};
     const percent = Math.max(0, Math.min(100, Number(summary.progressPercent || 0)));
@@ -531,6 +587,7 @@
     renderOrders(orders.purchaseOrders || []);
     renderLabour(labour.labourRecords || []);
     renderSiteUpdates(updates.updates || []).catch(error => empty($("#siteUpdateList"), error.message));
+    renderScopeChanges(scopeChanges.scopeChanges || []);
     renderInspections(inspections.inspections || []);
     renderEstimates(project.estimates || []);
     renderWorkPlan(workPlan);
@@ -566,12 +623,13 @@
     if (!projectId) return;
     activeProjectId = projectId;
     message("#dashboardMessage", "Refreshing project information…", "info");
-    const [projectResult, ledger, orders, labour, updates, inspections, workPlan, members, financeQueue, statementResult, vendorsResult, staffDirectory] = await Promise.all([
+    const [projectResult, ledger, orders, labour, updates, scopeChanges, inspections, workPlan, members, financeQueue, statementResult, vendorsResult, staffDirectory] = await Promise.all([
       api("/projects/" + encodeURIComponent(projectId)),
       api("/projects/" + encodeURIComponent(projectId) + "/ledger"),
       api("/projects/" + encodeURIComponent(projectId) + "/purchase-orders"),
       api("/projects/" + encodeURIComponent(projectId) + "/labour"),
       api("/projects/" + encodeURIComponent(projectId) + "/updates"),
+      api("/projects/" + encodeURIComponent(projectId) + "/scope-changes"),
       api("/projects/" + encodeURIComponent(projectId) + "/inspections"),
       api("/projects/" + encodeURIComponent(projectId) + "/work-plan"),
       (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role) ? api("/projects/" + encodeURIComponent(projectId) + "/members") : Promise.resolve({ members: [] })),
@@ -761,6 +819,7 @@
     const planningRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role);
     const managerRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
     $("#planningControls").hidden = !planningRole;
+    $("#scopeChangeForm").hidden = !planningRole;
     $("#projectTeamPanel").hidden = !managerRole;
     const procurementRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "PROCUREMENT"].includes(currentUser?.role);
     const estimateRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role);
@@ -1119,6 +1178,26 @@
       button.disabled = false;
       button.textContent = "Add alteration template";
     }
+  });
+
+  $("#scopeChangeForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!activeProjectId) return;
+    const form = new FormData(event.currentTarget);
+    const cost = form.get("estimatedCostImpact"), days = form.get("estimatedDaysImpact");
+    const button = $("#scopeChangeSubmit"); button.disabled = true; button.textContent = "Submitting…";
+    try {
+      const result = await api("/projects/" + encodeURIComponent(activeProjectId) + "/scope-changes", {
+        method: "POST",
+        body: JSON.stringify({
+          title: form.get("title"), reason: form.get("reason"), description: form.get("description"),
+          estimatedCostImpact: cost === "" ? undefined : Number(cost),
+          estimatedDaysImpact: days === "" ? undefined : Number(days)
+        })
+      });
+      message("#scopeChangeMessage", result.message, "info"); event.currentTarget.reset(); await loadProject(activeProjectId);
+    } catch (error) { message("#scopeChangeMessage", error.message, "error"); }
+    finally { button.disabled = false; button.textContent = "Submit scope change"; }
   });
   $("#milestoneForm").addEventListener("submit", async event => {
     event.preventDefault();

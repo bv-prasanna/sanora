@@ -323,7 +323,7 @@ app.post("/api/properties/:id/units", authenticate, allow(...propertyAdminRoles)
   const body = propertyUnitCreateSchema.parse(req.body);
   const offering = await prisma.propertyOffering.findUnique({ where: { id: offeringId }, select: { id: true, status: true } });
   if (!offering) return res.status(404).json({ error: { code: "PROPERTY_NOT_FOUND", message: "Property offering was not found." } });
-  if (![PropertyOfferingStatus.DRAFT, PropertyOfferingStatus.REJECTED].includes(offering.status)) return res.status(409).json({ error: { code: "PROPERTY_UNITS_LOCKED", message: "Add or change inventory before submitting the offering for review." } });
+  if (offering.status !== PropertyOfferingStatus.DRAFT && offering.status !== PropertyOfferingStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_UNITS_LOCKED", message: "Add or change inventory before submitting the offering for review." } });
   const unit = await prisma.$transaction(async tx => {
     const created = await tx.propertyUnit.create({ data: { ...body, offeringId } });
     await audit(tx, req.user!.id, "PROPERTY_UNIT_CREATED", "PropertyUnit", created.id, { offeringId, unitNumber: created.unitNumber });
@@ -337,7 +337,7 @@ app.patch("/api/property-units/:id", authenticate, allow(...propertyAdminRoles),
   if (Object.keys(body).length === 0) return res.status(400).json({ error: { code: "EMPTY_PROPERTY_UNIT_UPDATE", message: "Provide at least one unit field to update." } });
   const current = await prisma.propertyUnit.findUnique({ where: { id }, include: { offering: { select: { status: true } } } });
   if (!current) return res.status(404).json({ error: { code: "PROPERTY_UNIT_NOT_FOUND", message: "Property unit was not found." } });
-  if (![PropertyOfferingStatus.DRAFT, PropertyOfferingStatus.REJECTED].includes(current.offering.status)) return res.status(409).json({ error: { code: "PROPERTY_UNITS_LOCKED", message: "Property units are locked after the offering is submitted for review." } });
+  if (current.offering.status !== PropertyOfferingStatus.DRAFT && current.offering.status !== PropertyOfferingStatus.REJECTED) return res.status(409).json({ error: { code: "PROPERTY_UNITS_LOCKED", message: "Property units are locked after the offering is submitted for review." } });
   const unit = await prisma.$transaction(async tx => {
     const updated = await tx.propertyUnit.update({ where: { id }, data: body });
     await audit(tx, req.user!.id, "PROPERTY_UNIT_UPDATED", "PropertyUnit", id, { fields: Object.keys(body) });

@@ -482,11 +482,14 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal((await rejectedReceipt.json() as { error: { code: string } }).error.code, "RECEIPT_QUANTITY_CONFLICT");
     const raceReceivedLine = await prisma.purchaseOrderLine.findUniqueOrThrow({ where: { id: receiptRaceLineId } });
     assert.equal(Number(raceReceivedLine.receivedQty), 7);
-    assert.equal(await prisma.materialReceipt.count({ where: { purchaseOrderId: receiptRaceOrderId } }), 1);
-    const receiptRaceAuditCount = await prisma.auditLog.count({
-      where: { entityType: "MaterialReceipt", action: "MATERIAL_RECEIPT_RECORDED" }
+    const raceReceipts = await prisma.materialReceipt.findMany({
+      where: { purchaseOrderId: receiptRaceOrderId }, select: { id: true }
     });
-    assert.equal(receiptRaceAuditCount, 3);
+    assert.equal(raceReceipts.length, 1);
+    const receiptRaceAuditCount = await prisma.auditLog.count({
+      where: { entityType: "MaterialReceipt", entityId: raceReceipts[0]!.id, action: "MATERIAL_RECEIPT_RECORDED" }
+    });
+    assert.equal(receiptRaceAuditCount, 1);
 
     const labourSubmission = await request("/api/projects/" + projectId + "/labour", {
       method: "POST",

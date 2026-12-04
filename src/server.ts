@@ -1078,11 +1078,20 @@ app.post("/api/purchase-orders/:id/submit", authenticate, allow(UserRole.SUPER_A
   if (!po || !(await projectAccess(req.user!, po.projectId, "UPDATE"))) return res.status(404).json({ error: { code: "PURCHASE_ORDER_NOT_FOUND", message: "Purchase order was not found." } });
   if (po.status !== PurchaseOrderStatus.DRAFT) return res.status(409).json({ error: { code: "PURCHASE_ORDER_NOT_DRAFT", message: "Only a draft purchase order can be submitted." } });
   const updated = await prisma.$transaction(async tx => {
-    const value = await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: PurchaseOrderStatus.SUBMITTED } });
+    // Claim the DRAFT -> SUBMITTED transition atomically. A read-then-update
+    // alone allows two concurrent submit requests to both report success.
+    const claimed = await tx.purchaseOrder.updateMany({
+      where: { id: po.id, status: PurchaseOrderStatus.DRAFT },
+      data: { status: PurchaseOrderStatus.SUBMITTED }
+    });
+    if (claimed.count !== 1) throw Object.assign(new Error("This purchase order has already been submitted or reviewed."), {
+      status: 409, code: "PURCHASE_ORDER_ALREADY_SUBMITTED"
+    });
+    const value = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } });
     await audit(tx, req.user!.id, "PURCHASE_ORDER_SUBMITTED", "PurchaseOrder", po.id, { orderNumber: po.orderNumber });
     return value;
   });
-  return res.json({ purchaseOrder: updated });
+  return res.json({ purchaseOrder: updated, message: "Purchase order submitted for independent Finance approval." });
 }));
 app.post("/api/purchase-orders/:id/approve", authenticate, allow(...financeRoles), asyncRoute(async (req, res) => {
   const po = await prisma.purchaseOrder.findUnique({ where: { id: routeParam(req, "id") } });

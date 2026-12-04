@@ -89,3 +89,15 @@ test("every portal button has a non-empty accessible name", async () => {
 test("portal runtime JavaScript parses before browser execution", async () => {
   execFileSync(process.execPath, ["--check", fileURLToPath(new URL("../portal.js", import.meta.url))], { stdio: "pipe" });
 });
+
+test("Finance queue actions expose pending state and prevent duplicate clicks", async () => {
+  const { js, html } = await portalFiles();
+  assert.match(js, /async function financeAction\(path, successMessage, button\)/);
+  assert.match(js, /button\.disabled = true/);
+  assert.match(js, /button\.setAttribute\("aria-busy", "true"\)/);
+  assert.match(js, /Processing your Finance action/);
+  assert.match(js, /if \(button\?\.isConnected\)/);
+  assert.match(js, /button\.disabled = false/);
+  assert.match(js, /financeAction\([^\n]*, action\)/);
+  assert.match(html, /id="dashboardMessage"[^>]*role="status"[^>]*aria-live="polite"/);
+});

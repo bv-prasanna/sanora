@@ -445,6 +445,49 @@ test("database-backed API covers login, project access and scope-change consent/
     const postedCountAfterReceipts = await prisma.ledgerEntry.count({ where: { projectId, status: "POSTED" } });
     assert.equal(postedCountAfterReceipts, 2, "material receipts must not post expenses without invoice/finance verification");
 
+    const receiptRaceOrderResponse = await request("/api/projects/" + projectId + "/purchase-orders", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        vendorId, notes: "Concurrent material receipt integration test",
+        lines: [{ description: "Cement", quantity: 10, unit: "bag", unitRate: 400 }]
+      })
+    });
+    assert.equal(receiptRaceOrderResponse.status, 201);
+    const receiptRaceOrder = await receiptRaceOrderResponse.json() as {
+      purchaseOrder: { id: string; lines: Array<{ id: string }> }
+    };
+    const receiptRaceOrderId = receiptRaceOrder.purchaseOrder.id;
+    const receiptRaceLineId = receiptRaceOrder.purchaseOrder.lines[0]!.id;
+    const receiptRaceSubmit = await request("/api/purchase-orders/" + receiptRaceOrderId + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(receiptRaceSubmit.status, 200);
+    const receiptRaceApproval = await request("/api/purchase-orders/" + receiptRaceOrderId + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(receiptRaceApproval.status, 200);
+    const concurrentReceipts = await Promise.all([
+      request("/api/purchase-orders/" + receiptRaceOrderId + "/receipts", {
+        method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+        body: JSON.stringify({ receiptNumber: "GRN-RACE-A-" + suffix, lines: [{ lineId: receiptRaceLineId, receivedQty: 7 }] })
+      }),
+      request("/api/purchase-orders/" + receiptRaceOrderId + "/receipts", {
+        method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+        body: JSON.stringify({ receiptNumber: "GRN-RACE-B-" + suffix, lines: [{ lineId: receiptRaceLineId, receivedQty: 7 }] })
+      })
+    ]);
+    assert.deepEqual(concurrentReceipts.map(response => response.status).sort(), [201, 409]);
+    const rejectedReceipt = concurrentReceipts.find(response => response.status === 409)!;
+    assert.equal((await rejectedReceipt.json() as { error: { code: string } }).error.code, "RECEIPT_QUANTITY_CONFLICT");
+    const raceReceivedLine = await prisma.purchaseOrderLine.findUniqueOrThrow({ where: { id: receiptRaceLineId } });
+    assert.equal(Number(raceReceivedLine.receivedQty), 7);
+    assert.equal(await prisma.materialReceipt.count({ where: { purchaseOrderId: receiptRaceOrderId } }), 1);
+    const receiptRaceAuditCount = await prisma.auditLog.count({
+      where: { entityType: "MaterialReceipt", action: "MATERIAL_RECEIPT_RECORDED" }
+    });
+    assert.equal(receiptRaceAuditCount, 3);
+
     const labourSubmission = await request("/api/projects/" + projectId + "/labour", {
       method: "POST",
       headers: { Authorization: "Bearer " + staffSession.token },

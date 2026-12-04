@@ -362,6 +362,14 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(purchaseOrderSubmit.status, 200);
     assert.equal((await purchaseOrderSubmit.json() as { purchaseOrder: { status: string } }).purchaseOrder.status, "SUBMITTED");
 
+    // Replaying submit after the first successful transition must be a stable
+    // conflict, never a second successful state transition/audit event.
+    const duplicatePurchaseOrderSubmit = await request("/api/purchase-orders/" + purchaseOrderId + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(duplicatePurchaseOrderSubmit.status, 409);
+    assert.equal((await duplicatePurchaseOrderSubmit.json() as { error: { code: string } }).error.code, "PURCHASE_ORDER_NOT_DRAFT");
+
     const purchaseOrderSelfApproval = await request("/api/purchase-orders/" + purchaseOrderId + "/approve", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
     });

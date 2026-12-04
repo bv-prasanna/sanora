@@ -370,6 +370,33 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(duplicatePurchaseOrderSubmit.status, 409);
     assert.equal((await duplicatePurchaseOrderSubmit.json() as { error: { code: string } }).error.code, "PURCHASE_ORDER_NOT_DRAFT");
 
+    // Race two requests against a separate draft. Exactly one may claim the
+    // transition; the loser must receive a conflict and create no duplicate audit.
+    const raceOrderResponse = await request("/api/projects/" + projectId + "/purchase-orders", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        vendorId, notes: "Concurrent submit integration test",
+        lines: [{ description: "Sand", quantity: 2, unit: "ton", unitRate: 100 }]
+      })
+    });
+    assert.equal(raceOrderResponse.status, 201);
+    const raceOrder = await raceOrderResponse.json() as { purchaseOrder: { id: string } };
+    const concurrentSubmissions = await Promise.all([
+      request("/api/purchase-orders/" + raceOrder.purchaseOrder.id + "/submit", {
+        method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+      }),
+      request("/api/purchase-orders/" + raceOrder.purchaseOrder.id + "/submit", {
+        method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+      })
+    ]);
+    assert.deepEqual(concurrentSubmissions.map(response => response.status).sort(), [200, 409]);
+    const losingSubmission = concurrentSubmissions.find(response => response.status === 409)!;
+    assert.equal((await losingSubmission.json() as { error: { code: string } }).error.code, "PURCHASE_ORDER_ALREADY_SUBMITTED");
+    assert.equal(await prisma.auditLog.count({
+      where: { entityType: "PurchaseOrder", entityId: raceOrder.purchaseOrder.id, action: "PURCHASE_ORDER_SUBMITTED" }
+    }), 1);
+
     const purchaseOrderSelfApproval = await request("/api/purchase-orders/" + purchaseOrderId + "/approve", {
       method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
     });

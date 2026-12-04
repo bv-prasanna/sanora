@@ -55,14 +55,31 @@
     if (!records?.length) return empty(container, "No labour records have been submitted for this project.");
     records.slice(0, 6).forEach(item => row(container, "◷", item.workerName, titleCase(item.workType) + " · " + date(item.workDate) + " · " + titleCase(item.status), money(item.amount), false));
   }
-  async function financeAction(path, successMessage) {
+  async function financeAction(path, successMessage, button) {
+    const originalLabel = button?.textContent || "";
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "Working…";
+    }
+    message("#dashboardMessage", "Processing your Finance action…", "info");
     try {
       const result = await api(path, { method: "POST", body: "{}" });
       message("#dashboardMessage", result.message || successMessage, "info");
       await loadProject(activeProjectId);
       await loadOperationsSummary().catch(() => undefined);
       await loadNotifications().catch(() => undefined);
-    } catch (error) { message("#dashboardMessage", error.message, "error"); }
+    } catch (error) {
+      message("#dashboardMessage", error.message, "error");
+    } finally {
+      // A successful refresh replaces the queue row; only restore a button
+      // that is still mounted (for example, after a recoverable API error).
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = originalLabel;
+      }
+    }
   }
   function renderFinanceQueue(queue) {
     const ledger = $("#financeLedgerQueue"); ledger.replaceChildren();
@@ -74,7 +91,7 @@
       row(ledger, "₹", entry.description, [titleCase(entry.type), entry.createdBy?.name, entry.reference, titleCase(entry.status)].filter(Boolean).join(" · "), money(entry.amount));
       const action = window.document.createElement("button"); action.type = "button"; action.className = "task-action";
       action.textContent = entry.status === "PENDING" ? "Approve expense" : "Post expense";
-      action.addEventListener("click", () => financeAction("/ledger/" + encodeURIComponent(entry.id) + (entry.status === "PENDING" ? "/approve" : "/post"), "Expense updated."));
+      action.addEventListener("click", () => financeAction("/ledger/" + encodeURIComponent(entry.id) + (entry.status === "PENDING" ? "/approve" : "/post"), "Expense updated.", action));
       ledger.lastElementChild.append(action);
     });
     const labourRecords = queue.labourRecords || [];
@@ -82,7 +99,7 @@
     labourRecords.forEach(record => {
       row(labour, "◷", record.workerName, [record.workType, date(record.workDate), record.recordedBy?.name].filter(Boolean).join(" · "), money(record.amount));
       const action = window.document.createElement("button"); action.type = "button"; action.className = "task-action"; action.textContent = "Approve labour";
-      action.addEventListener("click", () => financeAction("/labour/" + encodeURIComponent(record.id) + "/approve", "Labour approved and queued as a pending expense."));
+      action.addEventListener("click", () => financeAction("/labour/" + encodeURIComponent(record.id) + "/approve", "Labour approved and queued as a pending expense.", action));
       labour.lastElementChild.append(action);
     });
     const purchaseOrders = queue.purchaseOrders || [];
@@ -90,7 +107,7 @@
     purchaseOrders.forEach(po => {
       row(orders, "▦", po.orderNumber, [po.vendor?.name, po.createdBy?.name, (po.lines || []).length + " line(s)"].filter(Boolean).join(" · "), money(po.subtotal));
       const action = window.document.createElement("button"); action.type = "button"; action.className = "task-action"; action.textContent = "Approve PO";
-      action.addEventListener("click", () => financeAction("/purchase-orders/" + encodeURIComponent(po.id) + "/approve", "Purchase order approved."));
+      action.addEventListener("click", () => financeAction("/purchase-orders/" + encodeURIComponent(po.id) + "/approve", "Purchase order approved.", action));
       orders.lastElementChild.append(action);
     });
   }

@@ -20,6 +20,8 @@ import { hasSanoraPermission, redactAuditMetadata, estimateProjectTotal, validat
 const prisma = new PrismaClient();
 const app = express();
 const port = Number(process.env.PORT || 4000);
+if (process.env.NODE_ENV === "production" && process.env.TRUST_PROXY_HOPS === undefined) throw new Error("TRUST_PROXY_HOPS must be explicitly configured in production.");
+if (process.env.NODE_ENV === "production" && !process.env.CORS_ORIGIN) throw new Error("CORS_ORIGIN must be explicitly configured in production.");
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? "1");
 if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
 app.set("trust proxy", trustProxyHops);

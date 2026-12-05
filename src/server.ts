@@ -197,6 +197,33 @@ app.get("/api/branches/:id", authenticate, asyncRoute(async (req, res) => {
   return res.json({ branch: branchRecord });
 }));
 
+app.get("/api/branches/:id/attributions", authenticate, allow(...branchAdminRoles, UserRole.BRANCH_MANAGER), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) {
+    return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  }
+  const records = await prisma.branchAttribution.findMany({
+    where: { branchId },
+    orderBy: [{ sourceType: "asc" }, { createdAt: "desc" }],
+    include: { assignedBy: { select: { id: true, name: true } } }
+  });
+  const projectIds = records.filter(record => record.sourceType === BranchAttributionSource.PROJECT).map(record => record.sourceId);
+  const leadIds = records.filter(record => record.sourceType === BranchAttributionSource.LEAD).map(record => record.sourceId);
+  const [projects, leads] = await Promise.all([
+    projectIds.length ? prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true, status: true } }) : Promise.resolve([]),
+    leadIds.length ? prisma.lead.findMany({ where: { id: { in: leadIds } }, select: { id: true, name: true, interest: true, status: true, createdAt: true } }) : Promise.resolve([])
+  ]);
+  const projectById = new Map(projects.map(project => [project.id, project]));
+  const leadById = new Map(leads.map(lead => [lead.id, lead]));
+  const attributions = records.map(record => ({
+    ...record,
+    source: record.sourceType === BranchAttributionSource.PROJECT
+      ? projectById.get(record.sourceId) ?? null
+      : leadById.get(record.sourceId) ?? null
+  }));
+  return res.json({ attributions });
+}));
+
 app.get("/api/branches/:id/members", authenticate, asyncRoute(async (req, res) => {
   if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branch members." } });
   const branchId = routeParam(req, "id");

@@ -51,7 +51,7 @@ test("JWT sessions validate a non-empty subject, fixed algorithm, issuer and aud
   const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
   assert.match(source, /jwt\.verify\(token, jwtSecret!, \{[\s\S]*algorithms: \["HS256"\],[\s\S]*issuer: jwtIssuer,[\s\S]*audience: jwtAudience/);
   assert.match(source, /typeof decoded\.sub !== "string" \|\| !decoded\.sub/);
-  assert.match(source, /subject: user\.id, issuer: jwtIssuer, audience: jwtAudience, algorithm: "HS256"/);
+  assert.match(source, /subject: user\.id, jwtid: sessionId, issuer: jwtIssuer, audience: jwtAudience, algorithm: "HS256"/);
   assert.match(source, /where: \{ id: claims\.sub! \}/);
 });
 
@@ -77,4 +77,20 @@ test("production startup requires explicit CORS and reverse-proxy configuration"
   const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
   assert.match(source, /NODE_ENV === "production" && process\.env\.TRUST_PROXY_HOPS === undefined/);
   assert.match(source, /NODE_ENV === "production" && !process\.env\.CORS_ORIGIN/);
+});
+
+
+test("authenticated sessions require a live database record and support logout revocation", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  const schema = await readFile(new URL("../prisma/schema.prisma", import.meta.url), "utf8");
+  assert.ok(schema.includes("model AuthSession {"));
+  assert.ok(schema.includes("expiresAt DateTime"));
+  assert.ok(schema.includes("revokedAt DateTime?"));
+  assert.ok(source.includes('typeof decoded.jti !== "string"'));
+  assert.ok(source.includes("prisma.authSession.findFirst"));
+  assert.ok(source.includes("revokedAt: null, expiresAt: { gt: new Date() }"));
+  assert.ok(source.includes("jwtid: sessionId"));
+  assert.ok(source.includes('app.post("/api/auth/logout", authenticate'));
+  assert.ok(source.includes('app.post("/api/auth/logout-all", authenticate'));
+  assert.ok(source.includes("prisma.authSession.updateMany"));
 });

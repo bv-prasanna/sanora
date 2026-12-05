@@ -10,7 +10,7 @@
 |---|---|---|
 | Password storage | bcrypt password hashes; invitation activation requires a 12–128 character password | Implemented foundation; credential lifecycle needs broader review |
 | JWT signing | HS256 explicitly selected; tokens carry `sub`, issuer, audience and configured expiry | Implemented in this change |
-| JWT verification | Algorithm, issuer, audience and non-empty subject validated; account active state and role reloaded from PostgreSQL on every request | Implemented in this change |
+| JWT verification | Algorithm, issuer, audience, non-empty subject and session ID validated; live unrevoked/unexpired session and active account/current role reloaded from PostgreSQL on every request | Implemented in this change |
 | Authorization | Route authentication, role gates, project membership and customer/project isolation checks | Foundation implemented; exhaustive route/action/tenant matrix remains |
 | HTTP headers | Helmet enabled; Express powered-by header disabled | Implemented; production CSP/HSTS policy needs deployment review |
 | CORS | Explicit configured origin list; credentials enabled | Implemented; production origin list must be exact |
@@ -25,6 +25,7 @@
 ## Security changes in this release
 
 - JWTs now use a required `sub` subject instead of relying on a custom `id` claim.
+- Every login now creates a persisted `AuthSession` with the JWT `jti` and matching expiry. Every authenticated API request requires that session to exist, remain unrevoked and remain unexpired. `POST /api/auth/logout` revokes the current session and `POST /api/auth/logout-all` revokes every active session for the account; replaying still-cryptographically-valid JWTs is rejected. The portal requests revocation when the user signs out.
 - Document completion checks file signatures and streams the private object through ClamAV; missing/unavailable scanner blocks completion, infected content is marked `REJECTED`, and only a clean verdict permits `AVAILABLE`.
 - Verification pins `HS256` and requires issuer `sanora-api` and audience `sanora-client`.
 - Invalid/missing/expired sessions return a consistent `401` `UNAUTHORIZED` error with a correlation ID.
@@ -39,7 +40,7 @@
 | Critical | Malware scanning and file-signature validation | Validate ClamAV deployment isolation, signature updates, resource limits and alerting; add richer quarantine review and clean-file promotion workflow |
 | Critical | Document archive/parser safety | MIME sniffing/signature checks, archive/decompression limits, safe download disposition, retention/deletion and backup/restore policy |
 | Critical | Secrets and deployment | Production random JWT secret, secret manager, rotation/revocation procedure, no secrets in Git/history/build logs, exact trusted proxy count and HTTPS |
-| High | Authentication lifecycle | MFA for privileged staff, password reset/change/revocation, refresh/session revocation strategy, account lockout/abuse monitoring |
+| High | Authentication lifecycle | MFA for privileged staff, password reset/change with revoke-all-sessions, session listing/revocation for admins, refresh strategy and account lockout/abuse monitoring |
 | High | Authorization completeness | PostgreSQL-backed role × action × project/branch matrix, cross-customer and cross-project negative tests for every sensitive resource |
 | High | Security monitoring | Structured logs with correlation IDs, redaction, alerting for auth abuse, privilege changes, failed scans, storage errors and suspicious access |
 | High | CI supply chain | CodeQL/SAST, dependency update automation, dependency vulnerability review, secret scanning and branch protection required checks |
@@ -60,6 +61,6 @@
 
 ## Verification
 
-Run `npm test` and `npm run test:coverage` with PostgreSQL 16 available. The integration suite verifies anonymous `401 UNAUTHORIZED`, response correlation IDs and JWT `sub`/issuer/audience/expiry claims. The static route contract verifies authentication middleware on every non-public API route.
+Run `npm test` and `npm run test:coverage` with PostgreSQL 16 available. The integration suite verifies anonymous `401 UNAUTHORIZED`, response correlation IDs, JWT `sub`/`jti`/issuer/audience/expiry claims, persisted session expiry, individual and account-wide logout revocation, and rejection of replayed tokens. The static route contract verifies authentication middleware on every non-public API route.
 
 Security checks are not complete merely because these tests pass. Scanner deployment/operations, archive inspection, real object-store policy, deployment secrets, role-matrix testing, browser/device testing and independent penetration testing remain release gates.

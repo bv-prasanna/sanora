@@ -92,8 +92,13 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.ok(staffLogin.headers.get("x-correlation-id"));
     const staffSession = await staffLogin.json() as { token: string };
     assert.ok(staffSession.token);
-    const jwtPayload = JSON.parse(Buffer.from(staffSession.token.split(".")[1], "base64url").toString("utf8")) as { sub: string; iss: string; aud: string; exp: number };
+    const jwtPayload = JSON.parse(Buffer.from(staffSession.token.split(".")[1], "base64url").toString("utf8")) as { sub: string; jti: string; iss: string; aud: string; exp: number };
     assert.equal(jwtPayload.sub, staffId);
+    assert.ok(jwtPayload.jti);
+    const persistedStaffSession = await prisma.authSession.findUnique({ where: { id: jwtPayload.jti } });
+    assert.equal(persistedStaffSession?.userId, staffId);
+    assert.equal(persistedStaffSession?.revokedAt, null);
+    assert.ok((persistedStaffSession?.expiresAt.getTime() || 0) > Date.now());
     assert.equal(jwtPayload.iss, "sanora-api");
     assert.equal(jwtPayload.aud, "sanora-client");
     assert.ok(jwtPayload.exp > Math.floor(Date.now() / 1000));
@@ -1065,6 +1070,18 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(publishedSchemeData.schemes.length, 2);
     assert.deepEqual(publishedSchemeData.schemes.map(scheme => scheme.id).sort(), [fixedScheme.scheme.id, flexibleScheme.scheme.id].sort());
     assert.ok(publishedSchemeData.schemes.every(scheme => scheme.lines.length === 2));
+
+    const logoutResponse = await request("/api/auth/logout", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(logoutResponse.status, 204);
+    const revokedSession = await prisma.authSession.findUnique({ where: { id: jwtPayload.jti } });
+    assert.ok(revokedSession?.revokedAt);
+    const revokedSessionReplay = await request("/api/auth/me", {
+      headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(revokedSessionReplay.status, 401);
+    assert.equal((await revokedSessionReplay.json() as { error: { code: string } }).error.code, "SESSION_REVOKED");
 
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }

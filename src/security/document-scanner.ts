@@ -85,14 +85,23 @@ export async function scanDocumentWithClamAV(
     socket.setTimeout(timeoutMs);
     socket.on("timeout", () => fail(serviceUnavailable("Malware scanner timed out. Document upload is blocked.", "MALWARE_SCANNER_TIMEOUT")));
     socket.on("error", () => fail(serviceUnavailable("Malware scanner is unavailable. Document upload is blocked.", "MALWARE_SCANNER_UNAVAILABLE")));
-    socket.on("data", data => { response += data.toString("utf8"); });
-    socket.on("end", () => {
+    const completeResponse = () => {
       if (settled) return;
-      settled = true;
-      if (/FOUND\b/.test(response)) reject(Object.assign(new Error("The uploaded document was identified as malicious and has been quarantined."), { status: 422, code: "MALWARE_DETECTED" }));
-      else if (/stream:\s*OK\b/.test(response)) resolve();
-      else reject(serviceUnavailable("Malware scanner returned an invalid response. Document upload is blocked.", "MALWARE_SCANNER_INVALID_RESPONSE"));
+      if (/FOUND\\b/.test(response)) {
+        fail(Object.assign(new Error("The uploaded document was identified as malicious and has been quarantined."), { status: 422, code: "MALWARE_DETECTED" }));
+      } else if (/stream:\\s*OK\\b/.test(response)) {
+        settled = true;
+        socket.destroy();
+        resolve();
+      } else {
+        fail(serviceUnavailable("Malware scanner returned an invalid response. Document upload is blocked.", "MALWARE_SCANNER_INVALID_RESPONSE"));
+      }
+    };
+    socket.on("data", data => {
+      response += data.toString("utf8");
+      if (response.includes("\\0")) completeResponse();
     });
+    socket.on("end", completeResponse);
     socket.on("connect", async () => {
       try {
         await writeChunk(socket, Buffer.from("zINSTREAM\0", "binary"));

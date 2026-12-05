@@ -1,6 +1,6 @@
 # Sanora Spaces — Requirements Traceability & Delivery Baseline
 
-**Source baseline:** `docs/BRD.md` v1.4 plus the construction funding clarification and linked product specifications.  
+**Source baseline:** `docs/BRD.md` v1.6 plus the construction funding clarification and linked product specifications.  
 **Purpose:** make progress measurable across backend, frontend, mobile, integrations, quality and operational readiness.  
 **Status date:** 2026-12-05.
 

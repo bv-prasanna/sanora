@@ -112,10 +112,10 @@ test("branch assignments isolate projects and partner access requires approved a
     const overlappingRule = (await overlappingRuleResponse.json() as { rule: { id: string } }).rule;
     assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/approve", directorToken, {})).status, 409);
     const propertyRuleAResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
-      businessType: "PROPERTY", rateBasisPoints: 500, effectiveFrom: new Date(Date.now() - 60_000).toISOString()
+      businessType: "PROPERTY", rateBasisPoints: 500, allocationMethod: "FIXED_WEIGHTS", effectiveFrom: new Date(Date.now() - 60_000).toISOString()
     });
     const propertyRuleBResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
-      businessType: "PROPERTY", rateBasisPoints: 750, effectiveFrom: new Date(Date.now() - 60_000).toISOString()
+      businessType: "PROPERTY", rateBasisPoints: 750, allocationMethod: "FIXED_WEIGHTS", effectiveFrom: new Date(Date.now() - 60_000).toISOString()
     });
     assert.equal(propertyRuleAResponse.status, 201);
     assert.equal(propertyRuleBResponse.status, 201);

@@ -1272,8 +1272,8 @@
     return form;
   }
 
-  const branchAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
-  const branchReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "FINANCE", "AUDITOR", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
+  const isBranchAdmin = () => ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
+  const isBranchReader = () => ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "FINANCE", "AUDITOR", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
   function setOptions(select, items, placeholder, labelFor) {
     select.replaceChildren();
     const first = window.document.createElement("option"); first.value = ""; first.textContent = placeholder; select.append(first);
@@ -1297,7 +1297,7 @@
         detail.textContent = ["From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
       }
       card.append(heading, status, detail);
-      if (branchAdminRole && record.status === "DRAFT" && record.createdBy?.id !== currentUser?.id) {
+      if (isBranchAdmin() && record.status === "DRAFT" && record.createdBy?.id !== currentUser?.id) {
         const approve = window.document.createElement("button"); approve.type = "button"; approve.className = "secondary-action"; approve.textContent = kind === "agreement" ? "Approve agreement" : "Approve share rule";
         approve.addEventListener("click", async () => {
           approve.disabled = true;
@@ -1330,7 +1330,7 @@
     renderBranchRecords($("#branchShareRuleList"), rules.rules, "rule");
   }
   async function loadBranches(preferredId = "") {
-    if (!branchReadRole) {
+    if (!isBranchReader()) {
       $("#branchNavLink").hidden = true; $("#branchOperations").hidden = true; return;
     }
     $("#branchNavLink").hidden = false; $("#branchOperations").hidden = false;
@@ -1340,7 +1340,7 @@
     setOptions(branchSelect, branches, branches.length ? "Select a branch" : "No assigned branches", item => item.name + " · " + item.city);
     activeBranchId = preferredId || (branches.some(item => item.id === activeBranchId) ? activeBranchId : (branches.length === 1 ? branches[0].id : ""));
     branchSelect.value = activeBranchId;
-    const admin = branchAdminRole;
+    const admin = isBranchAdmin();
     $("#branchCreateForm").hidden = !admin;
     $("#branchMemberForm").hidden = !admin;
     $("#branchAgreementForm").hidden = !admin;

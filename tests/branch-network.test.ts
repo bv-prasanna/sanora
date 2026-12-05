@@ -8,6 +8,9 @@ test("branch network schema keeps membership, agreements, attribution and share 
     assert.ok(schema.includes("model " + model + " {"), model + " model exists");
   }
   assert.ok(schema.includes("rateBasisPoints  Int"));
+  assert.ok(schema.includes("BranchShareCalculationBase"));
+  assert.ok(schema.includes("previewSnapshot  Json?"));
+  assert.ok(schema.includes("version          Int"));
   assert.ok(schema.includes("@@unique([sourceType, sourceId])"));
   assert.ok(!/joiningDeposit|franchiseDeposit|depositAmount/i.test(schema), "branch partner agreement must not introduce a joining deposit");
 });
@@ -39,6 +42,9 @@ test("branch partner agreements and share rules require independent approval", a
   assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/suspend"'));
   assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/terminate"'));
   assert.ok(source.includes('app.post("/api/branch-share-rules/:id/retire"'));
+  assert.ok(source.includes('app.post("/api/branch-share-rules/:id/preview"'));
+  assert.ok(source.includes("BRANCH_SHARE_RULE_PREVIEW_REQUIRED"));
+  assert.ok(source.includes("totalWeight !== 10000"));
 });
 
 test("branch portal controls are role-gated and partner views remain read-only", async () => {
@@ -48,6 +54,8 @@ test("branch portal controls are role-gated and partner views remain read-only",
   assert.ok(html.includes('id="branchCreateForm"'));
   assert.ok(html.includes('id="branchAgreementForm"'));
   assert.ok(html.includes('id="branchShareRuleForm"'));
+  assert.ok(html.includes('id="branchShareCalculationBase"'));
+  assert.ok(html.includes('id="branchShareSampleBase"'));
   assert.ok(html.includes('id="branchMemberList"'));
   assert.ok(js.includes("const isBranchAdmin = () =>"));
   assert.ok(js.includes("const isBranchReader = () =>"));

@@ -1295,10 +1295,10 @@
       const status = window.document.createElement("span"); status.className = "live-label"; status.textContent = titleCase(record.status);
       if (kind === "agreement") {
         heading.textContent = record.partner?.name || "Branch partner";
-        detail.textContent = [record.agreementReference, "Starts " + date(record.startDate), record.endDate ? "Ends " + date(record.endDate) : "No end date"].filter(Boolean).join(" · ");
+        detail.textContent = [record.agreementReference, "Weight " + (record.participationWeightBps / 100).toFixed(2) + "%", record.participationRole, "Starts " + date(record.startDate), record.endDate ? "Ends " + date(record.endDate) : "No end date"].filter(Boolean).join(" · ");
       } else {
         heading.textContent = titleCase(record.businessType) + " · " + (Number(record.rateBasisPoints) / 100).toFixed(2) + "%";
-        detail.textContent = ["From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
+        detail.textContent = [titleCase(record.allocationMethod), "From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
       }
       card.append(heading, status, detail);
       if (isBranchAdmin() && record.status === "DRAFT" && record.createdBy?.id !== currentUser?.id) {
@@ -1354,7 +1354,7 @@
       api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules")
     ]);
     const b = detail.branch;
-    setText("#branchSummary", b.name + " · " + b.city + ", " + b.state + " · " + b._count.projects + " projects · " + b._count.memberships + " members");
+    setText("#branchSummary", [b.name, b.locality, b.city + ", " + b.state, b.contactName, b.contactPhone, b.contactEmail, (b.serviceTerritories || []).join(", "), b._count.projects + " projects", b._count.memberships + " memberships"].filter(Boolean).join(" · "));
     const memberContainer = $("#branchMemberList"); memberContainer.replaceChildren();
     if (!memberships.memberships?.length) empty(memberContainer, "No branch members are assigned.");
     else memberships.memberships.forEach(item => {
@@ -1687,7 +1687,10 @@
     try {
       const result = await api("/branches", { method: "POST", body: JSON.stringify({
         code: form.get("code"), name: form.get("name"), city: form.get("city"), state: form.get("state"),
-        locality: form.get("locality") || undefined, address: form.get("address") || undefined
+        locality: form.get("locality") || undefined, address: form.get("address") || undefined,
+        contactName: form.get("contactName") || undefined, contactPhone: form.get("contactPhone") || undefined,
+        contactEmail: form.get("contactEmail") || undefined,
+        serviceTerritories: String(form.get("serviceTerritories") || "").split(",").map(value => value.trim()).filter(Boolean)
       }) });
       formElement.reset(); message("#branchCreateMessage", result.message, "info"); await loadBranches(result.branch.id);
     } catch (error) { message("#branchCreateMessage", error.message, "error"); }
@@ -1710,6 +1713,7 @@
       const endValue = $("#branchAgreementEnd").value;
       const result = await api("/branches/" + encodeURIComponent(activeBranchId) + "/partner-agreements", { method: "POST", body: JSON.stringify({
         userId: $("#branchPartnerUserId").value, startDate, endDate: endValue ? new Date(endValue + "T00:00:00.000Z").toISOString() : undefined,
+        participationWeightBps: Number($("#branchAgreementWeight").value), participationRole: $("#branchAgreementRole").value || undefined,
         agreementReference: $("#branchAgreementReference").value || undefined, notes: $("#branchAgreementNotes").value || undefined
       }) });
       event.currentTarget.reset(); message("#branchAgreementMessage", result.message, "info"); await loadBranchDetail();
@@ -1723,7 +1727,7 @@
       const from = $("#branchShareEffectiveFrom").value, to = $("#branchShareEffectiveTo").value;
       const result = await api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules", { method: "POST", body: JSON.stringify({
         businessType: $("#branchShareBusinessType").value, rateBasisPoints: Number($("#branchShareRateBps").value),
-        effectiveFrom: new Date(from + "T00:00:00.000Z").toISOString(), effectiveTo: to ? new Date(to + "T00:00:00.000Z").toISOString() : undefined,
+        allocationMethod: $("#branchShareAllocation").value, effectiveFrom: new Date(from + "T00:00:00.000Z").toISOString(), effectiveTo: to ? new Date(to + "T00:00:00.000Z").toISOString() : undefined,
         notes: $("#branchShareNotes").value || undefined
       }) });
       event.currentTarget.reset(); message("#branchShareRuleMessage", result.message, "info"); await loadBranchDetail();

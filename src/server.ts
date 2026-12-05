@@ -1885,8 +1885,9 @@ const inspectionCreateSchema = z.object({
 app.get("/api/projects/:id/inspections", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId, "VIEW"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const inspections = await prisma.projectInspection.findMany({
-    where: { projectId, ...(req.user!.role === UserRole.CUSTOMER ? { customerVisible: true } : {}) },
+    where: { projectId, ...(customerView ? { customerVisible: true } : {}) },
     orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }],
     include: { checks: { orderBy: { sequence: "asc" } }, createdBy: { select: { id: true, name: true } }, inspectedBy: { select: { id: true, name: true } } }
   });

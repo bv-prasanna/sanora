@@ -52,7 +52,7 @@
 
 - Set `JWT_SECRET` to at least 32 cryptographically random characters; never use the example value.
 - Set `CORS_ORIGIN` to the exact trusted HTTPS origins. Do not use `*`.
-- Deploy behind a known ingress and configure Express `trust proxy` to the actual trusted proxy topology; do not assume a single proxy in every environment.
+- Deploy behind a known ingress and set `TRUST_PROXY_HOPS` to the actual trusted proxy count; startup rejects negative/non-integer values. Do not assume a single proxy in every environment.
 - Terminate TLS at a trusted edge and enforce HTTPS/HSTS there.
 - Keep S3/R2 buckets private and credentials scoped to the required bucket operations.
 - Do not log passwords, bearer tokens, invitation tokens, presigned URLs, payment credentials or raw document contents.

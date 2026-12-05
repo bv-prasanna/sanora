@@ -198,6 +198,7 @@ test("branch assignments isolate projects and partner access requires approved a
     if (ids.length) {
       await prisma.auditLog.deleteMany({ where: { actorId: { in: ids } } });
       await prisma.notification.deleteMany({ where: { recipientId: { in: ids } } });
+      await prisma.customerInvitation.deleteMany({ where: { OR: [{ userId: { in: ids } }, { invitedById: { in: ids } }] } });
       await prisma.user.deleteMany({ where: { id: { in: ids } } });
     }
     await prisma.$disconnect();

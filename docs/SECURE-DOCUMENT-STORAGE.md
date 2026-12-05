@@ -48,3 +48,8 @@ The staff/customer portal lists available project documents from the authenticat
 Documents are internal by default. Project managers can publish or make documents internal from the portal. Customers see only published documents; signed download URLs expire after three minutes and each link creation is audited. Site photos remain linked to their site diary update and also follow the update's customer visibility.
 
 The current UI downloads documents rather than rendering arbitrary office/PDF content inline. File-signature validation, malware scanning/quarantine and content-disarm controls are still required before production use.
+
+
+## Security release gate
+
+Document metadata and MIME checks are not a malware verdict. The current upload workflow must not be considered production-safe for untrusted customer/staff files until server-side signature inspection and a fail-closed malware scanning/quarantine pipeline are implemented and tested. Keep objects private and unavailable to customers until scanning and document review both succeed. See [SECURITY-BASELINE.md](./SECURITY-BASELINE.md) for the security control register and release gates.

@@ -248,6 +248,7 @@ model BranchShareRule {
   id               String                @id @default(uuid())
   branchId         String
   businessType     BranchBusinessType
+  version          Int                       @default(1)
   rateBasisPoints  Int
   allocationMethod BranchPartnerAllocationMethod @default(EQUAL_SPLIT)
   effectiveFrom    DateTime
@@ -266,6 +267,7 @@ model BranchShareRule {
   createdBy        User                  @relation("BranchShareRuleCreator", fields: [createdById], references: [id])
   approvedBy       User?                 @relation("BranchShareRuleApprover", fields: [approvedById], references: [id])
   retiredBy        User?                 @relation("BranchShareRuleRetirer", fields: [retiredById], references: [id])
+  @@unique([branchId, businessType, version])
   @@index([branchId, businessType, status, effectiveFrom])
 }
 

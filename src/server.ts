@@ -14,6 +14,7 @@ import { calculateProjectBalance, type PostedLedgerLine } from "./domain/ledger-
 import { calculateWeightedProgress } from "./domain/weighted-progress.js";
 import { validateScopeChangeReview, validateCustomerScopeDecision } from "./domain/scope-change.js";
 import { isMakerCheckerValid } from "./domain/separation-of-duties.js";
+import { scanDocumentWithClamAV } from "./security/document-scanner.js";
 import { hasSanoraPermission, redactAuditMetadata, estimateProjectTotal, validateProjectTransition, validateTaskTransition, validateMilestoneTransition } from "./skeleton/policies.mjs";
 
 const prisma = new PrismaClient();
@@ -1700,6 +1701,21 @@ app.post("/api/documents/:id/complete", authenticate, allow(...staffRoles), asyn
   const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: document.storageKey }));
   if (Number(head.ContentLength || 0) !== document.sizeBytes || head.ContentType !== document.contentType || head.Metadata?.["sanora-document-id"] !== document.id || head.Metadata?.["sanora-uploader-id"] !== req.user!.id) {
     return res.status(422).json({ error: { code: "DOCUMENT_UPLOAD_MISMATCH", message: "Uploaded file details do not match the authorised upload. Please retry the upload." } });
+  }
+  // Fail closed: do not mark the object AVAILABLE unless signature inspection and ClamAV both succeed.
+  const scanObject = await client.send(new GetObjectCommand({ Bucket: bucket, Key: document.storageKey }));
+  if (!scanObject.Body) throw Object.assign(new Error("Uploaded document could not be read for malware scanning."), { status: 503, code: "MALWARE_SCAN_READ_FAILED" });
+  try {
+    await scanDocumentWithClamAV(scanObject.Body as AsyncIterable<Uint8Array>, document.contentType, { maxBytes: document.sizeBytes });
+  } catch (error) {
+    const scanError = error as { code?: string };
+    if (scanError.code === "MALWARE_DETECTED") {
+      await prisma.$transaction(async tx => {
+        await tx.projectDocument.updateMany({ where: { id: document.id, status: ProjectDocumentStatus.PENDING_UPLOAD }, data: { status: ProjectDocumentStatus.REJECTED } });
+        await audit(tx, req.user!.id, "PROJECT_DOCUMENT_MALWARE_REJECTED", "ProjectDocument", document.id, { projectId: document.projectId, category: document.category });
+      });
+    }
+    throw error;
   }
   const updated = await prisma.$transaction(async tx => {
     const saved = await tx.projectDocument.update({ where: { id: document.id, status: ProjectDocumentStatus.PENDING_UPLOAD }, data: { status: ProjectDocumentStatus.AVAILABLE, availableAt: new Date() } });

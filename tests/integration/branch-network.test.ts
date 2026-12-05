@@ -126,8 +126,9 @@ test("branch assignments isolate projects and partner access requires approved a
     });
     assert.equal(propertyRuleAResponse.status, 201);
     assert.equal(propertyRuleBResponse.status, 201);
-    const propertyRuleA = (await propertyRuleAResponse.json() as { rule: { id: string } }).rule;
-    const propertyRuleB = (await propertyRuleBResponse.json() as { rule: { id: string } }).rule;
+    const propertyRuleA = (await propertyRuleAResponse.json() as { rule: { id: string; version: number } }).rule;
+    const propertyRuleB = (await propertyRuleBResponse.json() as { rule: { id: string; version: number } }).rule;
+    assert.deepEqual([propertyRuleA.version, propertyRuleB.version], [1, 2]);
     const concurrentApprovals = await Promise.all([
       request("/api/branch-share-rules/" + propertyRuleA.id + "/approve", directorToken, {}),
       request("/api/branch-share-rules/" + propertyRuleB.id + "/approve", directorToken, {})

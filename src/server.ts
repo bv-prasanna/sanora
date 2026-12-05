@@ -345,21 +345,32 @@ app.post("/api/branch-partner-agreements/:id/approve", authenticate, allow(UserR
   if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
   if (agreement.status !== BranchPartnerAgreementStatus.DRAFT) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_ALREADY_REVIEWED", message: "Only draft agreements can be approved." } });
   if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot approve their own agreement." } });
-  const overlapping = await prisma.branchPartnerAgreement.findFirst({
-    where: {
-      id: { not: id }, branchId: agreement.branchId, userId: agreement.userId,
-      status: BranchPartnerAgreementStatus.ACTIVE,
-      startDate: { lte: agreement.endDate ?? new Date("9999-12-31T00:00:00.000Z") },
-      OR: [{ endDate: null }, { endDate: { gt: agreement.startDate } }]
-    }
-  });
-  if (overlapping) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_OVERLAP", message: "An active agreement already overlaps this partner and branch period." } });
-  const updated = await prisma.$transaction(async tx => {
-    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.ACTIVE, reviewedById: req.user!.id, reviewedAt: new Date() } });
-    await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_APPROVED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId });
-    return saved;
-  });
-  return res.json({ agreement: updated, message: "Branch partner agreement approved." });
+  if (agreement.endDate && agreement.endDate <= new Date()) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_EXPIRED", message: "An expired agreement cannot be activated." } });
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const current = await tx.branchPartnerAgreement.findUnique({ where: { id } });
+      if (!current || current.status !== BranchPartnerAgreementStatus.DRAFT) throw Object.assign(new Error("Only draft agreements can be approved."), { status: 409, code: "BRANCH_AGREEMENT_ALREADY_REVIEWED" });
+      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE }, select: { id: true } });
+      const partner = await tx.user.findFirst({ where: { id: current.userId, active: true, role: UserRole.BRANCH_PARTNER }, select: { id: true } });
+      if (!branchRecord || !partner) throw Object.assign(new Error("The branch or partner account is no longer active."), { status: 409, code: "BRANCH_PARTNER_NOT_ACTIVE" });
+      const overlapping = await tx.branchPartnerAgreement.findFirst({
+        where: {
+          id: { not: id }, branchId: current.branchId, userId: current.userId,
+          status: BranchPartnerAgreementStatus.ACTIVE,
+          startDate: { lte: current.endDate ?? new Date("9999-12-31T00:00:00.000Z") },
+          OR: [{ endDate: null }, { endDate: { gt: current.startDate } }]
+        }
+      });
+      if (overlapping) throw Object.assign(new Error("An active agreement already overlaps this partner and branch period."), { status: 409, code: "BRANCH_AGREEMENT_OVERLAP" });
+      const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.ACTIVE, reviewedById: req.user!.id, reviewedAt: new Date() } });
+      await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_APPROVED", "BranchPartnerAgreement", id, { branchId: current.branchId, userId: current.userId });
+      return saved;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return res.json({ agreement: updated, message: "Branch partner agreement approved." });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2034") return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_CONCURRENT_CHANGE", message: "The agreement changed during approval. Refresh and retry." } });
+    throw error;
+  }
 }));
 
 app.post("/api/branch-partner-agreements/:id/suspend", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
@@ -419,20 +430,29 @@ app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUP
   if (!rule) return res.status(404).json({ error: { code: "BRANCH_SHARE_RULE_NOT_FOUND", message: "Branch share rule was not found." } });
   if (rule.status !== BranchShareRuleStatus.DRAFT) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_ALREADY_REVIEWED", message: "Only draft share rules can be approved." } });
   if (!isMakerCheckerValid(rule.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The share rule creator cannot approve their own rule." } });
-  const overlapping = await prisma.branchShareRule.findFirst({
-    where: {
-      id: { not: id }, branchId: rule.branchId, businessType: rule.businessType, status: BranchShareRuleStatus.APPROVED,
-      effectiveFrom: { lte: rule.effectiveTo ?? new Date("9999-12-31T00:00:00.000Z") },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gt: rule.effectiveFrom } }]
-    }
-  });
-  if (overlapping) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_OVERLAP", message: "An approved share rule already overlaps this business type and effective period." } });
-  const updated = await prisma.$transaction(async tx => {
-    const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.APPROVED, approvedById: req.user!.id, approvedAt: new Date() } });
-    await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_APPROVED", "BranchShareRule", id, { branchId: rule.branchId, businessType: rule.businessType, rateBasisPoints: rule.rateBasisPoints });
-    return saved;
-  });
-  return res.json({ rule: updated, message: "Branch share rule approved." });
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const current = await tx.branchShareRule.findUnique({ where: { id } });
+      if (!current || current.status !== BranchShareRuleStatus.DRAFT) throw Object.assign(new Error("Only draft share rules can be approved."), { status: 409, code: "BRANCH_SHARE_RULE_ALREADY_REVIEWED" });
+      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE }, select: { id: true } });
+      if (!branchRecord) throw Object.assign(new Error("The branch is no longer active."), { status: 409, code: "BRANCH_NOT_ACTIVE" });
+      const overlapping = await tx.branchShareRule.findFirst({
+        where: {
+          id: { not: id }, branchId: current.branchId, businessType: current.businessType, status: BranchShareRuleStatus.APPROVED,
+          effectiveFrom: { lte: current.effectiveTo ?? new Date("9999-12-31T00:00:00.000Z") },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gt: current.effectiveFrom } }]
+        }
+      });
+      if (overlapping) throw Object.assign(new Error("An approved share rule already overlaps this business type and effective period."), { status: 409, code: "BRANCH_SHARE_RULE_OVERLAP" });
+      const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.APPROVED, approvedById: req.user!.id, approvedAt: new Date() } });
+      await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_APPROVED", "BranchShareRule", id, { branchId: current.branchId, businessType: current.businessType, rateBasisPoints: current.rateBasisPoints });
+      return saved;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return res.json({ rule: updated, message: "Branch share rule approved." });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2034") return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_CONCURRENT_CHANGE", message: "The share rule changed during approval. Refresh and retry." } });
+    throw error;
+  }
 }));
 
 app.post("/api/branch-share-rules/:id/retire", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {

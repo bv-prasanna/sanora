@@ -94,6 +94,10 @@
             <label for="branchState">State</label><input id="branchState" name="state" required maxlength="100" value="Karnataka">
             <label for="branchLocality">Locality (optional)</label><input id="branchLocality" name="locality" maxlength="120">
             <label for="branchAddress">Address (optional)</label><input id="branchAddress" name="address" maxlength="300">
+            <label for="branchContactName">Branch contact name</label><input id="branchContactName" name="contactName" maxlength="120">
+            <label for="branchContactPhone">Branch contact phone</label><input id="branchContactPhone" name="contactPhone" maxlength="24">
+            <label for="branchContactEmail">Branch contact email</label><input id="branchContactEmail" name="contactEmail" type="email" maxlength="254">
+            <label for="branchTerritories">Service territories (comma-separated)</label><input id="branchTerritories" name="serviceTerritories" maxlength="1000" placeholder="e.g. Rajajinagar, Vijayanagar, Yeshwanthpur">
             <button type="submit">Create branch</button><p id="branchCreateMessage" class="form-message" role="status" aria-live="polite"></p>
           </form>
           <div class="branch-admin-grid">
@@ -107,13 +111,16 @@
               <label for="branchPartnerUserId">Branch partner</label><select id="branchPartnerUserId" required><option value="">Load partners…</option></select>
               <label for="branchAgreementStart">Agreement starts</label><input id="branchAgreementStart" type="date" required>
               <label for="branchAgreementEnd">Agreement ends (optional)</label><input id="branchAgreementEnd" type="date">
+              <label for="branchAgreementWeight">Partner participation weight (basis points)</label><input id="branchAgreementWeight" type="number" min="0" max="10000" step="1" value="10000" required>
+              <label for="branchAgreementRole">Partner participation role (optional)</label><input id="branchAgreementRole" maxlength="60">
               <label for="branchAgreementReference">Agreement reference</label><input id="branchAgreementReference" maxlength="120">
               <label for="branchAgreementNotes">Notes</label><textarea id="branchAgreementNotes" rows="2" maxlength="2000"></textarea>
               <button type="submit">Save draft agreement</button><p id="branchAgreementMessage" class="form-message" role="status" aria-live="polite"></p>
             </form>
             <form id="branchShareRuleForm" class="staff-form" hidden>
               <h4>Draft branch share rule</h4>
-              <label for="branchShareBusinessType">Business type</label><select id="branchShareBusinessType"><option value="CONSTRUCTION">Construction</option><option value="PROPERTY">Property</option></select>
+              <label for="branchShareBusinessType">Business type</label><select id="branchShareBusinessType"><option value="CONSTRUCTION">Construction</option><option value="PROPERTY">Property</option><option value="PROPERTY_SCHEME">Property scheme</option></select>
+              <label for="branchShareAllocation">Partner allocation method</label><select id="branchShareAllocation"><option value="EQUAL_SPLIT">Equal split</option><option value="FIXED_WEIGHTS">Fixed effective weights</option><option value="ROLE_BASED">Role-based weights</option><option value="CUSTOM_EFFECTIVE_DATED">Custom effective-dated weights</option></select>
               <label for="branchShareRateBps">Share rate (basis points)</label><input id="branchShareRateBps" type="number" min="0" max="10000" step="1" required>
               <label for="branchShareEffectiveFrom">Effective from</label><input id="branchShareEffectiveFrom" type="date" required>
               <label for="branchShareEffectiveTo">Effective to (optional)</label><input id="branchShareEffectiveTo" type="date">

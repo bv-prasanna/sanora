@@ -63,8 +63,17 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal((await request("/api/projects/" + project.id, managerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id, otherToken)).status, 404);
+    const managerCreatedProjectResponse = await request("/api/projects", managerToken, { name: "Manager-created branch project", customerId: customer!.id });
+    assert.equal(managerCreatedProjectResponse.status, 201);
+    const managerCreatedProject = (await managerCreatedProjectResponse.json() as { project: { id: string; branchId: string } }).project;
+    projectIds.push(managerCreatedProject.id);
+    assert.equal(managerCreatedProject.branchId, branch.id);
+    const crossBranchCreate = await request("/api/projects", managerToken, { name: "Cross-branch attempt", customerId: customer!.id, branchId: otherBranch.id });
+    assert.equal(crossBranchCreate.status, 403);
     const managerList = await request("/api/projects", managerToken);
-    assert.deepEqual((await managerList.json() as { projects: Array<{ id: string }> }).projects.map(item => item.id), [project.id]);
+    const managerProjectIds = (await managerList.json() as { projects: Array<{ id: string }> }).projects.map(item => item.id);
+    assert.ok(managerProjectIds.includes(project.id));
+    assert.ok(managerProjectIds.includes(managerCreatedProject.id));
     assert.equal((await request("/api/customers", partnerToken)).status, 403);
 
     const ruleResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
@@ -74,6 +83,12 @@ test("branch assignments isolate projects and partner access requires approved a
     const rule = (await ruleResponse.json() as { rule: { id: string } }).rule;
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", adminToken, {})).status, 403);
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", directorToken, {})).status, 200);
+    const overlappingRuleResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
+      businessType: "CONSTRUCTION", rateBasisPoints: 1500, effectiveFrom: new Date(Date.now() - 30_000).toISOString()
+    });
+    assert.equal(overlappingRuleResponse.status, 201);
+    const overlappingRule = (await overlappingRuleResponse.json() as { rule: { id: string } }).rule;
+    assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/approve", directorToken, {})).status, 409);
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
     if (projectIds.length) await prisma.project.deleteMany({ where: { id: { in: projectIds } } });

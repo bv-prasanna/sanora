@@ -1,8 +1,8 @@
 # Sanora Spaces — Requirements Traceability & Delivery Baseline
 
-**Source baseline:** `docs/BRD.md` v1.4 plus the construction funding clarification and linked product specifications.  
+**Source baseline:** `docs/BRD.md` v1.6 plus the construction funding clarification and linked product specifications.  
 **Purpose:** make progress measurable across backend, frontend, mobile, integrations, quality and operational readiness.  
-**Status date:** 2026-12-04.
+**Status date:** 2026-12-05.
 
 This is a delivery-control document, not a declaration of production readiness. A feature is not considered complete merely because a schema, endpoint or static page exists. Completion requires its user workflow, authorization, validation, error/status feedback, persistence, auditability and relevant tests to work together.
 
@@ -18,7 +18,7 @@ This is a delivery-control document, not a declaration of production readiness. 
 | BRD requirement area | Current delivery status | Evidence in repository | Remaining acceptance work |
 |---|---|---|---|
 | Product vision and public company presence | Partially implemented | `index.html`, public enquiry API, responsive styles | Final content and asset review, real-device/browser checks, production domain and enquiry delivery verification |
-| Roles, identity and access | Partially implemented | Prisma roles, authentication, project membership/access checks, route-security contracts | Exhaustive role × action × project/branch matrix; invitation lifecycle and negative DB-backed access tests for every sensitive route |
+| Roles, identity and access | Partially implemented | Prisma roles, authentication, project membership/access checks, route-security contracts; JWT subject/issuer/audience/algorithm validation, per-request active-role refresh, login throttling and correlation IDs | Exhaustive role × action × project/branch matrix; MFA and credential lifecycle; invitation lifecycle and negative DB-backed access tests for every sensitive route |
 | Property inventory and catalogue | Partially implemented | `PropertyOffering`/`PropertyUnit` models, role-gated inventory APIs, draft/review/approval/publication, unit availability transitions, responsive portal forms/cards and PostgreSQL integration tests | Media/documents, maps, bulk import/search/pagination, property enquiries, unit reservation/booking and lead-to-sale lifecycle |
 | Configurable property schemes | Partially implemented | `PropertyScheme`/`PropertySchemeLine` models, fixed/flexible plan validation, recurring and lump-sum schedules, exact fixed-price reconciliation, maker-checker review, publication and customer read-only plan view | Customer enrolment, unit allocation, generated due calendars, receipts, payment collection/reconciliation, outstanding balances, cancellation/refund and legal approval gates |
 | Property and construction referral programmes | Not implemented | BRD requirements only | Independent attribution, configurable reward rules, eligibility, clawbacks, approval, ledger and settlement |
@@ -31,14 +31,14 @@ This is a delivery-control document, not a declaration of production readiness. 
 | Procurement and material receipts | Partially implemented | Vendors, purchase orders, approval and receipt endpoints/models | Receipt/invoice/commitment linkage, returns/wastage, tax/freight/discount detail, role and concurrency tests |
 | Labour capture and verification | Partially implemented | Labour records, approval handoff to pending ledger expense | Attendance/measurement evidence, adjustments/deductions, payment proof and complete lifecycle tests |
 | Site execution, GPS diary, quality and safety | Partially implemented | Site updates/diary, location fields, inspections and checklist models | Device permission/failure paths, offline capture/sync, photo evidence, corrective-action closure and field-user E2E |
-| Documents and project files | Partially implemented | Private object-storage presign/confirm/download flows and access metadata | Production bucket policy/CORS, malware scanning, retention, backup/restore and verified customer/staff permission tests |
+| Documents and project files | Partially implemented | Private object-storage presign/confirm/download flows and access metadata | File-signature validation and fail-closed ClamAV scan before AVAILABLE; production scanner operations, archive inspection, bucket policy/CORS, retention, backup/restore and verified customer/staff permission tests |
 | Customer portal and live project tracking | Partially implemented | Portal live data, project statement, milestones/tasks, scope-change decisions and document surfaces | Browser-based customer journey tests, privacy regression tests and responsive visual checks |
 | Reception and communications | Partially implemented | Reception desk lead/communication workflows, email/WhatsApp provider adapters | Provider delivery/read webhooks, retry/dead-letter operations, consent enforcement and verified provider sandbox tests |
 | Notifications | Partially implemented | In-app notifications and provider integration foundations | Delivery observability, retry policies, template localization and provider failure tests |
 | Role-based web/mobile applications | Partially implemented | Responsive web portal, property inventory and payment-plan workspaces, role-gated actions and installable PWA/offline shell | Real-device validation, accessibility audit and complete role-specific navigation/action tests; native Android/iOS packaging remains unimplemented |
 | Native Android/iOS apps | Not implemented | PWA is not a native app | Native packaging, device permissions, secure storage, push, store signing/release and device test matrix |
 | Reports and operational dashboards | Partially implemented | Staff operations overview and project/customer statements | Finance close, branch, referral, property inventory, procurement and audit reports |
-| Security and non-functional quality | Partially implemented | Helmet/security headers, rate limiting, authentication, route contracts, validation, idempotency and audit logging | Threat model, load/performance tests, dependency/security review, backup/restore drill and production secret/session review |
+| Security and non-functional quality | Partially implemented | Helmet, CORS allowlist, rate limiting (including login), Zod validation, JWT HS256/subject/issuer/audience validation, current-account/role refresh, correlation IDs, route contracts, idempotency and audit logging | Fail-closed malware scanning, MFA/session revocation, exhaustive role matrix, SAST/dependency/secret scanning gates, production secret/proxy/CSP review, monitoring, threat model, penetration test, load test and backup/restore drill |
 | UI/UX status and accessibility | Partially implemented | Live status regions, form feedback contracts, mobile navigation state, PWA install feedback | Real-browser keyboard/screen-reader checks, visual regression, responsive breakpoints and complete empty/loading/error/success-state audit |
 | Automated quality and coverage | Partially implemented | 66 full-suite tests, PostgreSQL-backed API integration and configured coverage gate: 100.00% lines, 98.23% branches, 99.53% functions for the documented coverage scope | Extend integration coverage across all workflows; separately instrument route/frontend code; add browser/device E2E and publish coverage scope/trend |
 
@@ -69,3 +69,8 @@ Do not publish a single overall completion percentage until each BRD acceptance 
 6. Add real-browser E2E for public enquiry, customer activation, staff login, property catalogue/scheme visibility, customer portal and responsive navigation.
 7. Close email/WhatsApp delivery webhooks, retries, dead-letter handling and production observability.
 8. Validate mobile PWA behaviour on physical Android/iOS devices and decide/build native Android/iOS separately; do not describe the PWA as a native app.
+
+
+## Security delivery update — 2026-12-05
+
+Security implementation and evidence are tracked in [SECURITY-BASELINE.md](./SECURITY-BASELINE.md). This release adds JWT subject/issuer/audience/algorithm validation, correlation IDs, consistent unauthenticated response contracts and dedicated login throttling. These are security improvements, not a production-security certification. Malware scanning/signature validation, MFA/session revocation, exhaustive authorization matrix, automated security scanning gates, operational controls and independent testing remain open.

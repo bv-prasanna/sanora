@@ -26,6 +26,7 @@ test("API health, security headers and unauthenticated route guards respond with
     const healthResponse = await fetch(baseUrl + "/health");
     assert.equal(healthResponse.status, 200);
     assert.equal(healthResponse.headers.get("x-powered-by"), null);
+    assert.ok(healthResponse.headers.get("x-correlation-id"));
     const health = await healthResponse.json() as { status: string; service: string; timestamp: string };
     assert.equal(health.status, "ok");
     assert.equal(health.service, "sanora-api");
@@ -34,19 +35,23 @@ test("API health, security headers and unauthenticated route guards respond with
     const missingSession = await fetch(baseUrl + "/api/auth/me");
     assert.equal(missingSession.status, 401);
     assert.equal(missingSession.headers.get("cache-control")?.includes("no-store"), true);
-    assert.equal((await missingSession.json()).error.code, "AUTH_REQUIRED");
+    const missingSessionBody = await missingSession.json() as { error: { code: string }; correlationId: string };
+    assert.equal(missingSessionBody.error.code, "UNAUTHORIZED");
+    assert.equal(missingSessionBody.correlationId, missingSession.headers.get("x-correlation-id"));
 
     const invalidSession = await fetch(baseUrl + "/api/projects", {
       headers: { Authorization: "Bearer not-a-valid-session" }
     });
     assert.equal(invalidSession.status, 401);
-    assert.equal((await invalidSession.json()).error.code, "SESSION_INVALID");
+    const invalidSessionBody = await invalidSession.json() as { error: { code: string }; correlationId: string };
+    assert.equal(invalidSessionBody.error.code, "UNAUTHORIZED");
+    assert.equal(invalidSessionBody.correlationId, invalidSession.headers.get("x-correlation-id"));
 
     // These routes are declared later in server.ts. They must remain reachable
     // before the terminal 404 handler and must execute their own auth guards.
     const lateRegisteredRoute = await fetch(baseUrl + "/api/projects/00000000-0000-4000-8000-000000000001/documents");
     assert.equal(lateRegisteredRoute.status, 401);
-    assert.equal((await lateRegisteredRoute.json()).error.code, "AUTH_REQUIRED");
+    assert.equal((await lateRegisteredRoute.json()).error.code, "UNAUTHORIZED");
 
     const invalidEnquiry = await fetch(baseUrl + "/api/public/enquiries", {
       method: "POST",

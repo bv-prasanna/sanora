@@ -1,6 +1,6 @@
 # SANORA SPACES — Business Requirements Document (BRD)
 
-**Version:** 1.4  
+**Version:** 1.6  
 **Status:** Requirements baseline for product discovery and implementation  
 **Company:** Sanora Spaces  
 **Tagline:** Smart Spaces, Better Life.
@@ -521,3 +521,23 @@ The platform must not describe the project account as a bank account, interest-b
 - Estimate-to-actual variance and its explanation remain visible.
 
 **Document control:** v1.5 clarifies the construction commercial model as actual project-specific material and labour costing funded through customer top-ups against a transparent project ledger. It supersedes any conflicting fixed-price or fixed per-square-foot interpretation.
+
+
+## Security and privacy acceptance addendum (v1.6)
+
+Security is a cross-cutting acceptance requirement for every public, staff and customer workflow. The application must enforce authentication, least-privilege authorization, project/customer data isolation, request validation, abuse controls, auditability and privacy-safe error handling on the server; hiding a UI control is not authorization.
+
+Minimum requirements:
+- Signed sessions must validate a required subject, fixed signing algorithm, issuer, audience and expiry. Account deactivation and role changes must take effect without waiting for token expiry.
+- Unauthenticated requests return HTTP 401 with a stable machine-readable error and correlation identifier. Forbidden, not-found, validation, conflict and rate-limit outcomes must remain distinguishable.
+- Login, invitation acceptance, public enquiry and other abuse-sensitive endpoints must have configurable rate limits and safe responses that do not disclose account existence or secrets.
+- Staff and customer permissions must be enforced server-side at role, project and customer boundaries. Every sensitive resource must have cross-project and cross-customer negative tests.
+- All user-controlled inputs must be validated and bounded. Secrets, passwords, bearer tokens, invitation tokens, presigned URLs and document contents must not be written to application logs.
+- Documents must remain private and unavailable to customers until integrity checks, malware/content scanning and an explicit visibility review succeed. A client MIME type or object metadata check is not a malware verdict.
+- Privileged actions, financial transitions, permission changes, document publication and administrative changes must be auditable and attributable.
+- CI must include static analysis, dependency vulnerability review and secret scanning. Production must have monitored backups, restore drills, alerting, incident response and independent security testing.
+- Production release requires MFA for privileged staff, secret management/rotation, HTTPS, exact CORS origins, trusted proxy configuration, malware scanning and an authorization test matrix.
+
+Security implementation status and evidence are maintained in `docs/SECURITY-BASELINE.md`. These requirements do not imply that the current application has passed a penetration test or is production-certified.
+
+**Document control:** v1.6 adds cross-cutting security/privacy acceptance criteria. It does not supersede the construction commercial model, customer funding clarification or business/legal decisions documented above.

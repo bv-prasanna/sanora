@@ -1,0 +1,64 @@
+# Sanora application security baseline
+
+**Status date:** 2026-12-05  
+**Scope:** API, customer/staff portal, project data, private documents and CI security controls.  
+**Purpose:** security implementation and evidence register. This is not a penetration-test report or production certification.
+
+## Implemented controls
+
+| Control | Implementation/evidence | Status |
+|---|---|---|
+| Password storage | bcrypt password hashes; invitation activation requires a 12–128 character password | Implemented foundation; credential lifecycle needs broader review |
+| JWT signing | HS256 explicitly selected; tokens carry `sub`, issuer, audience and configured expiry | Implemented in this change |
+| JWT verification | Algorithm, issuer, audience and non-empty subject validated; account active state and role reloaded from PostgreSQL on every request | Implemented in this change |
+| Authorization | Route authentication, role gates, project membership and customer/project isolation checks | Foundation implemented; exhaustive route/action/tenant matrix remains |
+| HTTP headers | Helmet enabled; Express powered-by header disabled | Implemented; production CSP/HSTS policy needs deployment review |
+| CORS | Explicit configured origin list; credentials enabled | Implemented; production origin list must be exact |
+| Rate limiting | Global API limiter and public-enquiry/invitation limiters | Implemented; dedicated login limiter added |
+| Request validation | Zod schemas, JSON body limit and stable validation errors | Implemented; route-by-route schema audit remains |
+| Correlation | Bounded `X-Correlation-ID` accepted or generated and returned; included in error responses | Implemented in this change |
+| Auditability | Audit records for financial and sensitive workflow transitions; metadata redaction helper | Implemented foundation; tamper-evident/append-only operational retention not yet proven |
+| Private documents | Short-lived presigned URLs, ownership/project checks, customer visibility separate from upload, private bucket expectation | Implemented foundation; malware/signature scan remains a release blocker |
+| Financial integrity | Idempotency keys, conditional state transitions, maker-checker and PostgreSQL concurrency tests | Implemented foundation; expand workflow matrix |
+| CI permissions | Workflow token limited to repository contents read for current validation workflow | Implemented for existing CI |
+
+## Security changes in this release
+
+- JWTs now use a required `sub` subject instead of relying on a custom `id` claim.
+- Verification pins `HS256` and requires issuer `sanora-api` and audience `sanora-client`.
+- Invalid/missing/expired sessions return a consistent `401` `UNAUTHORIZED` error with a correlation ID.
+- Every request receives a bounded correlation ID; supplied values outside the accepted character/length policy are replaced.
+- Login has a dedicated five-attempt / 15-minute rate limiter and stable `429 LOGIN_RATE_LIMITED` response.
+- Placeholder JWT secrets are rejected at startup in addition to the minimum 32-character requirement.
+
+## Required before production
+
+| Priority | Gap | Required evidence / release gate |
+|---|---|---|
+| Critical | Malware scanning and file-signature validation | Fail-closed ClamAV/content scanner integration, quarantine state, clean-file promotion, infected/unavailable scanner tests; no customer publication before clean result |
+| Critical | Document archive/parser safety | MIME sniffing/signature checks, archive/decompression limits, safe download disposition, retention/deletion and backup/restore policy |
+| Critical | Secrets and deployment | Production random JWT secret, secret manager, rotation/revocation procedure, no secrets in Git/history/build logs, exact trusted proxy count and HTTPS |
+| High | Authentication lifecycle | MFA for privileged staff, password reset/change/revocation, refresh/session revocation strategy, account lockout/abuse monitoring |
+| High | Authorization completeness | PostgreSQL-backed role × action × project/branch matrix, cross-customer and cross-project negative tests for every sensitive resource |
+| High | Security monitoring | Structured logs with correlation IDs, redaction, alerting for auth abuse, privilege changes, failed scans, storage errors and suspicious access |
+| High | CI supply chain | CodeQL/SAST, dependency update automation, dependency vulnerability review, secret scanning and branch protection required checks |
+| High | API abuse | Per-route limits for login/invitations/public forms/document downloads, payload and pagination bounds, proxy/IP trust verification |
+| Medium | Browser security | Review CSP and inline-script requirements; CSRF protection if cookie authentication is adopted; secure cookie attributes and session strategy |
+| Medium | Data resilience | Encrypted backups, restore drill, retention schedule, audit-log retention and access review |
+| Medium | Assurance | External penetration test, threat-model review, load test and incident-response exercise |
+
+## Operational configuration
+
+- Set `JWT_SECRET` to at least 32 cryptographically random characters; never use the example value.
+- Set `CORS_ORIGIN` to the exact trusted HTTPS origins. Do not use `*`.
+- Deploy behind a known ingress and configure Express `trust proxy` to the actual trusted proxy topology; do not assume a single proxy in every environment.
+- Terminate TLS at a trusted edge and enforce HTTPS/HSTS there.
+- Keep S3/R2 buckets private and credentials scoped to the required bucket operations.
+- Do not log passwords, bearer tokens, invitation tokens, presigned URLs, payment credentials or raw document contents.
+- Treat a `201` response from an upload-url endpoint as URL issuance only, not as a clean/available document.
+
+## Verification
+
+Run `npm test` and `npm run test:coverage` with PostgreSQL 16 available. The integration suite verifies anonymous `401 UNAUTHORIZED`, response correlation IDs and JWT `sub`/issuer/audience/expiry claims. The static route contract verifies authentication middleware on every non-public API route.
+
+Security checks are not complete merely because these tests pass. Scanner integration, real object-store policy, deployment secrets, role-matrix testing, browser/device testing and independent penetration testing remain release gates.

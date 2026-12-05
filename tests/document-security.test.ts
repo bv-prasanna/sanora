@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { assertDocumentSignature, scanDocumentWithClamAV } from "../src/security/document-scanner.js";
+
+const pdf = Buffer.from("%PDF-1.7\nSanora security test");
+
+async function withScanner(response: string, run: (port: number) => Promise<void>) {
+  const server = createServer(socket => {
+    socket.on("data", () => undefined);
+    socket.on("end", () => socket.end(response));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  try { await run(address.port); }
+  finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+}
+
+test("document signature validation rejects MIME spoofing and accepts supported file signatures", () => {
+  assertDocumentSignature("application/pdf", pdf);
+  assertDocumentSignature("image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+  assertDocumentSignature("image/png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  assertDocumentSignature("image/webp", Buffer.from("RIFF0000WEBP"));
+  assertDocumentSignature("application/vnd.openxmlformats-officedocument.wordprocessingml.document", Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  assert.throws(() => assertDocumentSignature("application/pdf", Buffer.from("<html>fake pdf</html>")), { code: "DOCUMENT_SIGNATURE_MISMATCH", status: 415 });
+  assert.throws(() => assertDocumentSignature("application/unknown", Buffer.from("anything")), { code: "DOCUMENT_SIGNATURE_MISMATCH", status: 415 });
+});
+
+test("document upload is blocked when malware scanning is not configured", async () => {
+  await assert.rejects(
+    () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "" }),
+    { code: "MALWARE_SCANNER_NOT_CONFIGURED", status: 503 }
+  );
+});
+
+test("ClamAV clean verdict allows the document and infected verdict rejects it", async () => {
+  await withScanner("stream: OK\0", async port => {
+    await scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port });
+  });
+  await withScanner("stream: Eicar-Test-Signature FOUND\0", async port => {
+    await assert.rejects(
+      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port }),
+      { code: "MALWARE_DETECTED", status: 422 }
+    );
+  });
+});

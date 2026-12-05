@@ -1297,7 +1297,7 @@
         heading.textContent = record.partner?.name || "Branch partner";
         detail.textContent = [record.agreementReference, "Weight " + (record.participationWeightBps / 100).toFixed(2) + "%", record.participationRole, "Starts " + date(record.startDate), record.endDate ? "Ends " + date(record.endDate) : "No end date"].filter(Boolean).join(" · ");
       } else {
-        heading.textContent = titleCase(record.businessType) + " · " + (Number(record.rateBasisPoints) / 100).toFixed(2) + "%";
+        heading.textContent = titleCase(record.businessType) + " · v" + record.version + " · " + (Number(record.rateBasisPoints) / 100).toFixed(2) + "%";
         detail.textContent = [titleCase(record.allocationMethod), "From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
       }
       card.append(heading, status, detail);

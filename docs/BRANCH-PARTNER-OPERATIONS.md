@@ -16,7 +16,7 @@
 - Branch: code, name, address/locality/city/state/country and status.
 - BranchMembership: branch/user assignment with active/inactive state.
 - BranchPartnerAgreement: partner, branch, effective dates, agreement reference, draft/active/suspended/terminated status, creator and independent reviewer.
-- BranchShareRule: branch, PROPERTY or CONSTRUCTION basis, rate in basis points, effective dates and independent approval.
+- BranchShareRule: branch, business type, immutable version, explicit calculation base, percentage rate in basis points, exclusions, caps/floors, rounding, eligible milestones, equal/fixed partner allocation, worked preview snapshot, effective dates and independent approval.
 - BranchAttribution: immutable lead/project source attribution and assigning actor.
 - Project.branchId and Lead.branchId: branch ownership for operational scoping.
 
@@ -47,7 +47,9 @@
 - Agreement and share-rule approvals enforce maker-checker, active branch/account checks, overlap checks and serializable transactions.
 - Membership revocation and agreement suspension/termination immediately remove branch-scoped access; share-rule retirement preserves original approval metadata.
 - Attribution and changes are audited.
-- Rates use integer basis points (0–10,000), avoiding floating-point share arithmetic.
+- Percentage rates and partner weights use integer basis points (0–10,000), avoiding floating-point rate/weight arithmetic.
+- Share-rule approval requires a worked sample calculation preview, current partner-agreement fingerprint and independent approval. Fixed-weight allocation requires active partner weights to total exactly 10,000 basis points.
+- Current share-rule calculation supports percentage-of-selected-base only. Per-area, fixed-amount, tiered and custom formula engines, and actual accrual/settlement, are not yet implemented.
 
 ## Not yet delivered
 1. Share accrual generation from approved construction/property financial events.

@@ -4,6 +4,8 @@ import { createServer, type AddressInfo } from "node:net";
 import { assertDocumentSignature, scanDocumentWithClamAV } from "../src/security/document-scanner.js";
 
 const pdf = Buffer.from("%PDF-1.7\nSanora security test");
+const serverPort = (server: ReturnType<typeof createServer>) => (server.address() as AddressInfo).port;
+const closeServer = (server: ReturnType<typeof createServer>) => new Promise<void>(resolve => server.close(() => resolve()));
 
 async function withScanner(response: string, run: (port: number) => Promise<void>) {
   const server = createServer(socket => {
@@ -12,7 +14,7 @@ async function withScanner(response: string, run: (port: number) => Promise<void
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const port = serverPort(server);
-  try { await run(address.port); }
+  try { await run(port); }
   finally { await closeServer(server); }
 }
 
@@ -45,7 +47,6 @@ test("ClamAV clean verdict allows the document and infected verdict rejects it",
   });
 });
 
-
 test("ClamAV response parser accepts a response split across TCP chunks", async () => {
   const server = createServer({ allowHalfOpen: true }, socket => {
     socket.on("data", () => undefined);
@@ -55,36 +56,34 @@ test("ClamAV response parser accepts a response split across TCP chunks", async 
     });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
+  const port = serverPort(server);
   try {
     await scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port });
   } finally {
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await closeServer(server);
   }
 });
 
 test("ClamAV timeout and connection failures fail closed", async () => {
   const server = createServer({ allowHalfOpen: true }, socket => socket.on("data", () => undefined));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
+  const port = serverPort(server);
   const keepAlive = setTimeout(() => undefined, 100);
   try {
     await assert.rejects(
-      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port: address.port, timeoutMs: 20 }),
+      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port, timeoutMs: 20 }),
       { code: "MALWARE_SCANNER_TIMEOUT", status: 503 }
     );
   } finally {
     clearTimeout(keepAlive);
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await closeServer(server);
   }
   const unused = createServer();
   await new Promise<void>(resolve => unused.listen(0, "127.0.0.1", resolve));
-  const port = serverPort(unused);
+  const unusedPort = serverPort(unused);
   await closeServer(unused);
   await assert.rejects(
-    () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port }),
+    () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port: unusedPort }),
     { code: "MALWARE_SCANNER_UNAVAILABLE", status: 503 }
   );
 });
@@ -101,7 +100,6 @@ test("unexpected source stream failures fail closed", async () => {
     );
   });
 });
-
 
 test("ClamAV invalid verdict responses fail closed", async () => {
   await withScanner("stream: ERROR\0", async port => {

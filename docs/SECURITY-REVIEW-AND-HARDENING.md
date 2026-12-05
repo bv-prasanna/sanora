@@ -7,7 +7,7 @@
 ## 1. Executive assessment
 The repository contains meaningful baseline controls: Helmet headers, configured CORS, bounded JSON bodies, global rate limiting, JWT verification, bcrypt password hashing dependency, database-backed active-account/current-role refresh on authenticated requests, role/project authorization helpers, Zod validation, no-store API responses, audit metadata redaction, idempotency constraints, maker-checker workflows, private S3-compatible presigned document flows and route-authentication contract tests.
 
-These controls reduce risk but do not establish production security. The customer portal stores its bearer token in sessionStorage and sends it in the Authorization header. sessionStorage is cleared with the tab/session but remains JavaScript-readable and therefore exposed to successful XSS. Existing document-storage guidance recommends same-origin HttpOnly, Secure, SameSite cookies for hardened production sessions. Test evidence does not cover every route handler, real browser behaviour, production object-store policy/scanning or live provider behaviour.
+These controls reduce risk but do not establish production security. The customer portal stores its bearer token in sessionStorage and sends it in the Authorization header. sessionStorage is cleared with the tab/session but remains JavaScript-readable and therefore exposed to successful XSS. The existing SECURITY-BASELINE.md and document-storage guidance recommend same-origin HttpOnly, Secure, SameSite cookies for hardened production sessions. Test evidence does not cover every route handler, real browser behaviour, production object-store policy/scanning or live provider behaviour.
 
 **Release decision:** Do not declare the platform production-secure or enable broad rollout until P0/P1 items are evidenced closed.
 
@@ -32,6 +32,8 @@ These controls reduce risk but do not establish production security. The custome
 | Supply chain | CodeQL workflow configuration exists; package manifest and CI available | Verify successful scan evidence, Dependabot, secret scanning, licence policy and branch protection |
 | Recovery | Requirement documented | No verified restore drill in reviewed evidence |
 | Browser security | Portal/PWA contracts exist | Real-browser XSS, CSRF, cookie and private-cache tests remain |
+
+The repository also maintains a canonical implementation register in SECURITY-BASELINE.md. This review supplements it with a prioritized release register; keep the two aligned when controls change.
 
 ## 3. Priority remediation register
 
@@ -114,7 +116,7 @@ This register records findings and required work. It does not claim remediation 
 - Login and public enquiry routes have dedicated rate limiters; global API limiting is also present.
 - Correlation IDs are accepted only when they match a bounded safe-character pattern; otherwise the server generates a UUID.
 - Document upload signature checks cover PDF, JPEG, PNG, WebP, DOC, DOCX and XLSX signatures. The upload stream is scanned by ClamAV; missing scanner, timeout, invalid response or scanner connection failure blocks the upload. Scanner deployment, network isolation, monitoring and signature database updates remain operational responsibilities.
-- CodeQL workflow exists for the main branch and pull requests. Workflow configuration alone is not proof of a clean scan or enforced branch protection.
+- CodeQL workflow exists for the main branch and pull requests. The latest inspected main-branch CodeQL run completed successfully; enforced branch protection still needs GitHub settings verification.
 - Browser bearer token remains in sessionStorage. It is not HttpOnly and cannot be revoked server-side by the current stateless JWT flow; implement server-side session/revocation before production rollout.
 
 ## 8. Clarification of severity and scope

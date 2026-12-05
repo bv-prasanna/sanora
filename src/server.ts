@@ -174,6 +174,24 @@ app.get("/api/branch-candidates", authenticate, allow(...branchAdminRoles), asyn
   return res.json({ candidates });
 }));
 
+app.get("/api/branch-attribution-candidates", authenticate, allow(...branchAdminRoles), asyncRoute(async (_req, res) => {
+  const [projects, leads] = await Promise.all([
+    prisma.project.findMany({
+      where: { branchId: null },
+      select: { id: true, code: true, name: true, status: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    }),
+    prisma.lead.findMany({
+      where: { branchId: null },
+      select: { id: true, name: true, interest: true, status: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    })
+  ]);
+  return res.json({ projects, leads });
+}));
+
 app.get("/api/branches", authenticate, asyncRoute(async (req, res) => {
   if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branches." } });
   const branchIds = branchGlobalReadRoles.includes(req.user!.role) ? null : await userBranchIds(req.user!);

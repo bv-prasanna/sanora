@@ -1335,7 +1335,7 @@
   }
   async function loadBranches(preferredId = "") {
     if (!isBranchReader()) {
-      $("#branchNavLink").hidden = true; $("#branchOperations").hidden = true; $("#projectBranchField").hidden = true; return;
+      $("#branchNavLink").hidden = true; $("#branchOperations").hidden = true; $("#projectBranchField").hidden = true; $("#inviteBranchField").hidden = true; return;
     }
     $("#branchNavLink").hidden = false; $("#branchOperations").hidden = false;
     const result = await api("/branches");

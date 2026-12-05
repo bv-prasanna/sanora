@@ -3,7 +3,7 @@
 **Version:** 1.0  
 **Status:** Engineering baseline; acceptance and release gates remain open  
 **Date:** 2026-12-05  
-**Business authority:** BRD v1.4 (BRD.md)  
+**Business authority:** BRD v1.6 (BRD.md)  
 **Delivery tracking:** REQUIREMENTS-TRACEABILITY.md
 
 ## 1. Purpose and scope

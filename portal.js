@@ -1351,6 +1351,14 @@
     $("#branchShareRuleForm").hidden = !admin;
     const projectBranchField = $("#projectBranchField");
     projectBranchField.hidden = !(admin || currentUser?.role === "BRANCH_MANAGER");
+    const inviteBranchField = $("#inviteBranchField");
+    inviteBranchField.hidden = !(admin || currentUser?.role === "BRANCH_MANAGER");
+    const inviteBranchSelect = $("#inviteBranchId");
+    setOptions(inviteBranchSelect, branches, currentUser?.role === "BRANCH_MANAGER" ? "Choose your assigned branch" : "No branch assignment", item => item.name + " · " + item.city);
+    if (currentUser?.role === "BRANCH_MANAGER") {
+      inviteBranchSelect.required = true;
+      if (branches.length === 1) inviteBranchSelect.value = branches[0].id;
+    } else inviteBranchSelect.required = false;
     const projectBranchSelect = $("#projectBranchId");
     setOptions(projectBranchSelect, branches, currentUser?.role === "BRANCH_MANAGER" ? "Choose your assigned branch" : "No branch assignment", item => item.name + " · " + item.city);
     if (currentUser?.role === "BRANCH_MANAGER") {
@@ -1606,7 +1614,8 @@
     const button = formElement.querySelector('button[type="submit"]'); button.disabled = true; button.textContent = "Creating link…";
     try {
       const result = await api("/customer-invitations", { method: "POST", body: JSON.stringify({
-        name: form.get("name"), email: form.get("email"), phone: form.get("phone") || undefined
+        name: form.get("name"), email: form.get("email"), phone: form.get("phone") || undefined,
+        branchId: form.get("branchId") || undefined
       }) });
       $("#invitationUrl").value = /^https?:\/\//i.test(result.invitationUrl) ? result.invitationUrl : (window.location.origin + result.invitationUrl);
       $("#invitationResult").hidden = false;

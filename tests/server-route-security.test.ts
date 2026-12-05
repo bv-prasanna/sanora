@@ -71,3 +71,10 @@ test("trusted proxy hop count is explicitly configurable and validated", async (
   assert.match(source, /Number\.isInteger\(trustProxyHops\)/);
   assert.match(source, /app\.set\("trust proxy", trustProxyHops\)/);
 });
+
+
+test("production startup requires explicit CORS and reverse-proxy configuration", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  assert.match(source, /NODE_ENV === "production" && process\.env\.TRUST_PROXY_HOPS === undefined/);
+  assert.match(source, /NODE_ENV === "production" && !process\.env\.CORS_ORIGIN/);
+});

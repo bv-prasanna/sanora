@@ -1489,13 +1489,15 @@
     setText("#userEmail", currentUser?.email || "");
     setText("#userInitials", initials(currentUser?.name));
     const partnerReadOnly = currentUser?.role === "BRANCH_PARTNER";
-    $("#operationsOverview").hidden = currentUser?.role === "CUSTOMER";
+    $("#operationsOverview").hidden = currentUser?.role === "CUSTOMER" || partnerReadOnly;
     $("#topUpPanel").hidden = currentUser?.role !== "CUSTOMER";
     $("#account").hidden = partnerReadOnly;
     $(".account-actions").hidden = partnerReadOnly;
     $("#procurement").hidden = partnerReadOnly;
     $("#labour").hidden = partnerReadOnly;
     $("#scopeChanges").hidden = partnerReadOnly;
+    $("#estimateHistory").hidden = partnerReadOnly;
+    if (partnerReadOnly) $("#approvedEstimate").parentElement.hidden = true;
     $("#accountNavLink").hidden = partnerReadOnly;
     $("#procurementNavLink").hidden = partnerReadOnly;
     $("#labourNavLink").hidden = partnerReadOnly;

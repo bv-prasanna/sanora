@@ -549,6 +549,7 @@ app.post("/api/branch-share-rules/:id/preview", authenticate, allow(...branchAdm
     calculationBase: rule.calculationBase, rateBasisPoints: rule.rateBasisPoints,
     eligibleBase: eligibleBase.toFixed(rule.roundingScale), totalShare: totalShare.toFixed(rule.roundingScale),
     allocationMethod: rule.allocationMethod, totalPartnerWeightBasisPoints: totalWeight, allocationValid,
+    eligibleMilestones: rule.eligibleMilestones,
     partners: partners.map(partner => ({ userId: partner.userId, weightBasisPoints: partner.participationWeightBps })),
     allocations, roundingScale: rule.roundingScale, capAmount: rule.capAmount?.toString() ?? null, floorAmount: rule.floorAmount?.toString() ?? null
   };

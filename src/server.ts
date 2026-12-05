@@ -241,10 +241,18 @@ app.post("/api/branches", authenticate, allow(...branchAdminRoles), asyncRoute(a
     locality: z.string().trim().max(120).optional(),
     city: z.string().trim().min(2).max(100),
     state: z.string().trim().min(2).max(100),
-    country: z.string().trim().min(2).max(80).default("India")
+    country: z.string().trim().min(2).max(80).default("India"),
+    contactName: z.string().trim().max(120).optional(),
+    contactPhone: z.string().trim().max(24).optional(),
+    contactEmail: z.string().trim().email().max(254).optional(),
+    serviceTerritories: z.array(z.string().trim().min(2).max(100)).max(100).default([]),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional()
+  }).superRefine((value, ctx) => {
+    if (value.endDate && value.startDate && new Date(value.endDate) <= new Date(value.startDate)) ctx.addIssue({ code: "custom", message: "Branch end date must be after its start date.", path: ["endDate"] });
   }).parse(req.body);
   const branchRecord = await prisma.$transaction(async tx => {
-    const created = await tx.branch.create({ data: body });
+    const created = await tx.branch.create({ data: { ...body, startDate: body.startDate ? new Date(body.startDate) : undefined, endDate: body.endDate ? new Date(body.endDate) : null } });
     await audit(tx, req.user!.id, "BRANCH_CREATED", "Branch", created.id, { code: created.code, city: created.city });
     return created;
   });
@@ -260,13 +268,19 @@ app.patch("/api/branches/:id", authenticate, allow(...branchAdminRoles), asyncRo
     city: z.string().trim().min(2).max(100).optional(),
     state: z.string().trim().min(2).max(100).optional(),
     country: z.string().trim().min(2).max(80).optional(),
+    contactName: z.string().trim().max(120).nullable().optional(),
+    contactPhone: z.string().trim().max(24).nullable().optional(),
+    contactEmail: z.string().trim().email().max(254).nullable().optional(),
+    serviceTerritories: z.array(z.string().trim().min(2).max(100)).max(100).optional(),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().nullable().optional(),
     status: z.nativeEnum(BranchStatus).optional()
   }).parse(req.body);
   if (!Object.keys(body).length) return res.status(400).json({ error: { code: "EMPTY_BRANCH_UPDATE", message: "Provide at least one branch field to update." } });
   const current = await prisma.branch.findUnique({ where: { id } });
   if (!current) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
   const updated = await prisma.$transaction(async tx => {
-    const saved = await tx.branch.update({ where: { id }, data: body });
+    const saved = await tx.branch.update({ where: { id }, data: { ...body, startDate: body.startDate ? new Date(body.startDate) : undefined, endDate: body.endDate ? new Date(body.endDate) : body.endDate } });
     await audit(tx, req.user!.id, "BRANCH_UPDATED", "Branch", id, { changes: Object.keys(body), status: saved.status });
     return saved;
   });
@@ -313,6 +327,8 @@ app.post("/api/branches/:id/partner-agreements", authenticate, allow(...branchAd
     userId: z.string().uuid(),
     startDate: z.string().datetime(),
     endDate: z.string().datetime().optional(),
+    participationWeightBps: z.number().int().min(0).max(10000).default(10000),
+    participationRole: z.string().trim().max(60).optional(),
     agreementReference: z.string().trim().max(120).optional(),
     notes: z.string().trim().max(2000).optional()
   }).superRefine((value, ctx) => {
@@ -326,7 +342,7 @@ app.post("/api/branches/:id/partner-agreements", authenticate, allow(...branchAd
   if (!partner) return res.status(400).json({ error: { code: "BRANCH_PARTNER_REQUIRED", message: "Select an active user with the Branch Partner role." } });
   const agreement = await prisma.$transaction(async tx => {
     const created = await tx.branchPartnerAgreement.create({
-      data: { branchId, userId: partner.id, startDate: new Date(body.startDate), endDate: body.endDate ? new Date(body.endDate) : null, agreementReference: body.agreementReference, notes: body.notes, createdById: req.user!.id }
+      data: { branchId, userId: partner.id, startDate: new Date(body.startDate), endDate: body.endDate ? new Date(body.endDate) : null, participationWeightBps: body.participationWeightBps, participationRole: body.participationRole, agreementReference: body.agreementReference, notes: body.notes, createdById: req.user!.id }
     });
     await tx.branchMembership.upsert({
       where: { branchId_userId: { branchId, userId: partner.id } },
@@ -408,6 +424,7 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
   const body = z.object({
     businessType: z.nativeEnum(BranchBusinessType),
     rateBasisPoints: z.number().int().min(0).max(10000),
+    allocationMethod: z.nativeEnum(BranchPartnerAllocationMethod).default("EQUAL_SPLIT"),
     effectiveFrom: z.string().datetime(),
     effectiveTo: z.string().datetime().optional(),
     notes: z.string().trim().max(1000).optional()
@@ -417,7 +434,7 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
   const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE } });
   if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
   const rule = await prisma.$transaction(async tx => {
-    const created = await tx.branchShareRule.create({ data: { branchId, businessType: body.businessType, rateBasisPoints: body.rateBasisPoints, effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, notes: body.notes, createdById: req.user!.id } });
+    const created = await tx.branchShareRule.create({ data: { branchId, businessType: body.businessType, rateBasisPoints: body.rateBasisPoints, allocationMethod: body.allocationMethod, effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, notes: body.notes, createdById: req.user!.id } });
     await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_CREATED", "BranchShareRule", created.id, { branchId, businessType: created.businessType, rateBasisPoints: created.rateBasisPoints });
     return created;
   });

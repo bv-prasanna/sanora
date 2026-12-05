@@ -66,7 +66,7 @@ test("ClamAV response parser accepts a response split across TCP chunks", async 
 });
 
 test("ClamAV timeout and connection failures fail closed", async () => {
-  const server = createServer(socket => socket.on("data", () => undefined));
+  const server = createServer({ allowHalfOpen: true }, socket => socket.on("data", () => undefined));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address !== "string");

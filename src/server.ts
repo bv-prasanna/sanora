@@ -413,7 +413,7 @@ app.post("/api/branch-partner-agreements/:id/terminate", authenticate, allow(Use
   const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
   const agreement = await prisma.branchPartnerAgreement.findUnique({ where: { id } });
   if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
-  if (![BranchPartnerAgreementStatus.ACTIVE, BranchPartnerAgreementStatus.SUSPENDED].includes(agreement.status)) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_TERMINABLE", message: "Only active or suspended agreements can be terminated." } });
+  if (agreement.status !== BranchPartnerAgreementStatus.ACTIVE && agreement.status !== BranchPartnerAgreementStatus.SUSPENDED) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_TERMINABLE", message: "Only active or suspended agreements can be terminated." } });
   if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot terminate their own agreement." } });
   const updated = await prisma.$transaction(async tx => {
     const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.TERMINATED, statusChangedById: req.user!.id, statusChangedAt: new Date(), statusReason: body.reason } });

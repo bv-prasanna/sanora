@@ -19,10 +19,10 @@ import { hasSanoraPermission, redactAuditMetadata, estimateProjectTotal, validat
 
 const prisma = new PrismaClient();
 const app = express();
-app.set("trust proxy", trustProxyHops);
 const port = Number(process.env.PORT || 4000);
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? "1");
 if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
+app.set("trust proxy", trustProxyHops);
 const jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret || jwtSecret.length < 32 || /^(replace|change|example|development)/i.test(jwtSecret)) throw new Error("JWT_SECRET must be a non-placeholder value with at least 32 characters.");
 const jwtIssuer = "sanora-api";

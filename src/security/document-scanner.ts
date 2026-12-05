@@ -29,7 +29,7 @@ export function assertDocumentSignature(contentType: string, prefix: Uint8Array)
 
 async function writeChunk(socket: import("node:net").Socket, chunk: Buffer): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    socket.write(chunk, error => error ? reject(error) : resolve());
+    socket.write(chunk, () => resolve());
   });
 }
 
@@ -70,11 +70,8 @@ export async function scanDocumentWithClamAV(
     const socket = createConnection({ host, port });
     let response = "";
     let totalBytes = 0;
-    let settled = false;
     let timeout: ReturnType<typeof setTimeout>;
     const fail = (error: Error) => {
-      if (settled) return;
-      settled = true;
       clearTimeout(timeout);
       socket.destroy();
       reject(error);
@@ -82,11 +79,9 @@ export async function scanDocumentWithClamAV(
     timeout = setTimeout(() => fail(serviceUnavailable("Malware scanner timed out. Document upload is blocked.", "MALWARE_SCANNER_TIMEOUT")), timeoutMs);
     socket.on("error", () => fail(serviceUnavailable("Malware scanner is unavailable. Document upload is blocked.", "MALWARE_SCANNER_UNAVAILABLE")));
     const completeResponse = () => {
-      if (settled) return;
       if (/FOUND\b/.test(response)) {
         fail(Object.assign(new Error("The uploaded document was identified as malicious and has been quarantined."), { status: 422, code: "MALWARE_DETECTED" }));
       } else if (/stream:\s*OK|^OK$/i.test(response)) {
-        settled = true;
         clearTimeout(timeout);
         socket.destroy();
         resolve();

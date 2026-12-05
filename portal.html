@@ -86,7 +86,15 @@
             <div id="branchSummary" class="branch-summary" aria-live="polite">Select a branch to view its operating details.</div>
           </div>
           <div class="branch-member-directory"><h4>Branch members</h4><div id="branchMemberList" class="branch-record-list empty-state">Select a branch.</div></div>
-          <div class="branch-attribution-directory"><div class="panel-head"><div><span class="eyebrow">BRANCH PIPELINE</span><h4>Project & lead attribution</h4></div><span class="live-label">AUDIT TRAIL</span></div><div id="branchAttributionList" class="branch-record-list empty-state">Select a branch.</div></div>
+          <div class="branch-attribution-directory"><div class="panel-head"><div><span class="eyebrow">BRANCH PIPELINE</span><h4>Project & lead attribution</h4></div><span class="live-label">AUDIT TRAIL</span></div><div id="branchAttributionList" class="branch-record-list empty-state">Select a branch.</div>
+            <form id="branchAttributionForm" class="staff-form branch-form" hidden>
+              <h4>Assign an unallocated project or enquiry</h4>
+              <label for="branchAttributionType">Record type</label><select id="branchAttributionType" required><option value="PROJECT">Project</option><option value="LEAD">Website enquiry</option></select>
+              <label for="branchAttributionSource">Unallocated record</label><select id="branchAttributionSource" required><option value="">Load unallocated records…</option></select>
+              <label for="branchAttributionNotes">Reason / notes (optional)</label><textarea id="branchAttributionNotes" maxlength="1000" rows="2"></textarea>
+              <button type="submit">Assign to selected branch</button><p id="branchAttributionMessage" class="form-message" role="status" aria-live="polite"></p>
+            </form>
+          </div>
           <form id="branchCreateForm" class="staff-form branch-form" hidden>
             <h4>Create branch</h4>
             <label for="branchCode">Branch code</label><input id="branchCode" name="code" required maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9-]*">

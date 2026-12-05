@@ -17,7 +17,7 @@ test("branch project access is scoped and partner access requires an active agre
   assert.ok(source.includes("prisma.branchMembership.findFirst"));
   assert.ok(source.includes("branchId: project.branchId, userId: user.id"));
   assert.ok(source.includes("status: BranchPartnerAgreementStatus.ACTIVE"));
-  assert.ok(source.includes("branch: { status: BranchStatus.ACTIVE }"));
+  assert.ok(source.includes("branch: { status: BranchStatus.ACTIVE, startDate: { lte: new Date() }"));
   assert.ok(source.includes('where = { branchId: { in: branchIds } }'));
   assert.ok(source.includes('app.post("/api/projects/:id/branch-attribution", authenticate, allow(...branchAdminRoles)'));
   assert.ok(source.includes('app.post("/api/leads/:id/branch-attribution", authenticate, allow(...branchAdminRoles)'));
@@ -33,6 +33,8 @@ test("branch partner agreements and share rules require independent approval", a
   assert.ok(source.includes("isMakerCheckerValid(agreement.createdById, req.user!.id)"));
   assert.ok(source.includes("isMakerCheckerValid(rule.createdById, req.user!.id)"));
   assert.ok(source.includes("Prisma.TransactionIsolationLevel.Serializable"));
+  assert.ok(source.includes("BranchPartnerAllocationMethod.FIXED_WEIGHTS"));
+  assert.ok(source.includes("totalWeight !== 10000"));
   assert.ok(source.includes('app.delete("/api/branches/:id/members/:userId", authenticate, allow(...branchAdminRoles)'));
   assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/suspend"'));
   assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/terminate"'));

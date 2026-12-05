@@ -122,7 +122,22 @@
               <h4>Draft branch share rule</h4>
               <label for="branchShareBusinessType">Business type</label><select id="branchShareBusinessType"><option value="CONSTRUCTION">Construction</option><option value="PROPERTY">Property</option><option value="PROPERTY_SCHEME">Property scheme</option></select>
               <label for="branchShareAllocation">Partner allocation method</label><select id="branchShareAllocation"><option value="EQUAL_SPLIT">Equal split</option><option value="FIXED_WEIGHTS">Fixed partner weights</option></select>
+              <label for="branchShareCalculationBase">Calculation base</label><select id="branchShareCalculationBase"><option value="ELIGIBLE_COLLECTED_AMOUNT">Eligible collected amount</option><option value="CONTRACT_VALUE">Contract value</option><option value="NET_REVENUE">Net revenue</option><option value="GROSS_MARGIN">Gross margin / profit</option></select>
               <label for="branchShareRateBps">Share rate (basis points)</label><input id="branchShareRateBps" type="number" min="0" max="10000" step="1" required>
+              <label for="branchShareSampleBase">Sample gross base amount for preview (₹)</label><input id="branchShareSampleBase" type="number" min="0" step="0.01" value="100000" required>
+              <label for="branchShareFloor">Minimum share (₹, optional)</label><input id="branchShareFloor" type="number" min="0" step="0.01">
+              <label for="branchShareCap">Maximum share (₹, optional)</label><input id="branchShareCap" type="number" min="0" step="0.01">
+              <label for="branchShareRounding">Rounding precision</label><select id="branchShareRounding"><option value="2">2 decimal places</option><option value="0">Whole rupees</option><option value="1">1 decimal place</option><option value="3">3 decimal places</option><option value="4">4 decimal places</option></select>
+              <label for="branchShareMilestones">Eligible milestones (comma-separated)</label><input id="branchShareMilestones" maxlength="1000" placeholder="e.g. BOOKING, COLLECTION, HANDOVER">
+              <fieldset class="branch-exclusions"><legend>Exclude these from the calculation base</legend>
+                <label><input id="branchShareExcludeTaxes" type="checkbox" checked> Taxes</label>
+                <label><input id="branchShareExcludeDiscounts" type="checkbox" checked> Discounts</label>
+                <label><input id="branchShareExcludeRefunds" type="checkbox" checked> Refunds</label>
+                <label><input id="branchShareExcludePassThrough" type="checkbox" checked> Pass-through expenses</label>
+                <label><input id="branchShareExcludeMaterialLabour" type="checkbox" checked> Material and labour costs</label>
+                <label><input id="branchShareExcludeFinance" type="checkbox" checked> Finance charges</label>
+                <label><input id="branchShareExcludeReferral" type="checkbox" checked> Referral rewards</label>
+              </fieldset>
               <label for="branchShareEffectiveFrom">Effective from</label><input id="branchShareEffectiveFrom" type="date" required>
               <label for="branchShareEffectiveTo">Effective to (optional)</label><input id="branchShareEffectiveTo" type="date">
               <label for="branchShareNotes">Notes</label><textarea id="branchShareNotes" rows="2" maxlength="1000"></textarea>

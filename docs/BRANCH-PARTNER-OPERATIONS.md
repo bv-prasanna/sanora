@@ -16,7 +16,8 @@
 - Branch: code, name, address/locality/city/state/country and status.
 - BranchMembership: branch/user assignment with active/inactive state.
 - BranchPartnerAgreement: partner, branch, effective dates, agreement reference, draft/active/suspended/terminated status, creator and independent reviewer.
-- BranchShareRule: branch, business type, immutable version, explicit calculation base, percentage rate in basis points, exclusions, caps/floors, rounding, eligible milestones, equal/fixed partner allocation, worked preview snapshot, effective dates and independent approval.
+- BranchShareRule: branch, business type, immutable version, explicit calculation base, percentage rate in basis points, configurable exclusions, caps/floors, rounding, eligible milestones, equal/fixed partner allocation, worked preview snapshot, effective dates and independent approval.
+- Partner agreements record participation role and integer weight in basis points. Fixed-weight rules require active partner weights to total 10,000 basis points at the effective date.
 - BranchAttribution: immutable lead/project source attribution and assigning actor.
 - Project.branchId and Lead.branchId: branch ownership for operational scoping.
 
@@ -33,6 +34,7 @@
 | Approve partner agreement | POST /api/branch-partner-agreements/:id/approve | Different Super Admin or Director |
 | Suspend/terminate agreement | POST /api/branch-partner-agreements/:id/suspend, POST /api/branch-partner-agreements/:id/terminate | Super Admin or Director; creator cannot self-terminate |
 | Draft share rule | POST /api/branches/:id/share-rules | Corporate branch administrators |
+| Preview share rule | POST /api/branch-share-rules/:id/preview | Corporate branch administrators; saves worked sample and partner allocation snapshot |
 | Approve share rule | POST /api/branch-share-rules/:id/approve | Different Super Admin or Director |
 | Retire share rule | POST /api/branch-share-rules/:id/retire | Super Admin or Director; creator cannot self-retire |
 | Attribute project or lead | POST /api/projects/:id/branch-attribution, POST /api/leads/:id/branch-attribution | Corporate branch administrators |
@@ -49,7 +51,7 @@
 - Attribution and changes are audited.
 - Percentage rates and partner weights use integer basis points (0–10,000), avoiding floating-point rate/weight arithmetic.
 - Share-rule approval requires a worked sample calculation preview, current partner-agreement fingerprint and independent approval. Fixed-weight allocation requires active partner weights to total exactly 10,000 basis points.
-- Current share-rule calculation supports percentage-of-selected-base only. Per-area, fixed-amount, tiered and custom formula engines, and actual accrual/settlement, are not yet implemented.
+- Current share-rule calculation supports percentage-of-selected-base only. Per-area, fixed-amount, tiered and custom formula engines, automatic source-event accrual, referral rewards and settlement are not yet implemented. The sample preview is not a payable amount.
 
 ## Not yet delivered
 1. Share accrual generation from approved construction/property financial events.

@@ -5,7 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency, BranchStatus, BranchMembershipStatus, BranchPartnerAgreementStatus, BranchBusinessType, BranchShareRuleStatus, BranchAttributionSource, BranchPartnerAllocationMethod } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency, BranchStatus, BranchMembershipStatus, BranchPartnerAgreementStatus, BranchBusinessType, BranchShareRuleStatus, BranchAttributionSource, BranchPartnerAllocationMethod, BranchShareCalculationBase } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
@@ -428,12 +428,25 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
   const body = z.object({
     businessType: z.nativeEnum(BranchBusinessType),
     rateBasisPoints: z.number().int().min(0).max(10000),
+    calculationBase: z.nativeEnum(BranchShareCalculationBase).default("ELIGIBLE_COLLECTED_AMOUNT"),
     allocationMethod: z.nativeEnum(BranchPartnerAllocationMethod).default("EQUAL_SPLIT"),
+    capAmount: z.number().positive().max(1_000_000_000_000).optional(),
+    floorAmount: z.number().nonnegative().max(1_000_000_000_000).optional(),
+    excludeTaxes: z.boolean().default(true),
+    excludeDiscounts: z.boolean().default(true),
+    excludeRefunds: z.boolean().default(true),
+    excludePassThroughExpenses: z.boolean().default(true),
+    excludeMaterialLabourCosts: z.boolean().default(true),
+    excludeFinanceCharges: z.boolean().default(true),
+    excludeReferralRewards: z.boolean().default(true),
+    roundingScale: z.number().int().min(0).max(4).default(2),
+    eligibleMilestones: z.array(z.string().trim().min(2).max(80)).max(20).default([]),
     effectiveFrom: z.string().datetime(),
     effectiveTo: z.string().datetime().optional(),
     notes: z.string().trim().max(1000).optional()
   }).superRefine((value, ctx) => {
     if (value.effectiveTo && new Date(value.effectiveTo) <= new Date(value.effectiveFrom)) ctx.addIssue({ code: "custom", message: "Effective end must be after effective start.", path: ["effectiveTo"] });
+    if (value.capAmount !== undefined && value.floorAmount !== undefined && value.floorAmount > value.capAmount) ctx.addIssue({ code: "custom", message: "Floor amount cannot exceed cap amount.", path: ["floorAmount"] });
   }).parse(req.body);
   const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } });
   if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
@@ -442,7 +455,18 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
     rule = await prisma.$transaction(async tx => {
       const latest = await tx.branchShareRule.aggregate({ where: { branchId, businessType: body.businessType }, _max: { version: true } });
       const version = (latest._max.version ?? 0) + 1;
-      const created = await tx.branchShareRule.create({ data: { branchId, businessType: body.businessType, version, rateBasisPoints: body.rateBasisPoints, allocationMethod: body.allocationMethod, effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, notes: body.notes, createdById: req.user!.id } });
+      const created = await tx.branchShareRule.create({ data: {
+        branchId, businessType: body.businessType, version, rateBasisPoints: body.rateBasisPoints,
+        calculationBase: body.calculationBase, allocationMethod: body.allocationMethod,
+        capAmount: body.capAmount === undefined ? null : new Prisma.Decimal(body.capAmount),
+        floorAmount: body.floorAmount === undefined ? null : new Prisma.Decimal(body.floorAmount),
+        excludeTaxes: body.excludeTaxes, excludeDiscounts: body.excludeDiscounts, excludeRefunds: body.excludeRefunds,
+        excludePassThroughExpenses: body.excludePassThroughExpenses, excludeMaterialLabourCosts: body.excludeMaterialLabourCosts,
+        excludeFinanceCharges: body.excludeFinanceCharges, excludeReferralRewards: body.excludeReferralRewards,
+        roundingScale: body.roundingScale, eligibleMilestones: body.eligibleMilestones,
+        effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null,
+        notes: body.notes, createdById: req.user!.id
+      } });
       await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_CREATED", "BranchShareRule", created.id, { branchId, businessType: created.businessType, version: created.version, rateBasisPoints: created.rateBasisPoints });
       return created;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -451,6 +475,85 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
     throw error;
   }
   return res.status(201).json({ rule, message: "Share rule created in draft. A different director or super admin must approve it." });
+}));
+
+app.post("/api/branch-share-rules/:id/preview", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({
+    baseAmount: z.number().nonnegative().max(1_000_000_000_000),
+    taxAmount: z.number().nonnegative().default(0),
+    discountAmount: z.number().nonnegative().default(0),
+    refundAmount: z.number().nonnegative().default(0),
+    passThroughExpenseAmount: z.number().nonnegative().default(0),
+    materialLabourCostAmount: z.number().nonnegative().default(0),
+    financeChargeAmount: z.number().nonnegative().default(0),
+    referralRewardAmount: z.number().nonnegative().default(0)
+  }).parse(req.body);
+  const rule = await prisma.branchShareRule.findUnique({ where: { id } });
+  if (!rule) return res.status(404).json({ error: { code: "BRANCH_SHARE_RULE_NOT_FOUND", message: "Branch share rule was not found." } });
+  if (rule.status !== BranchShareRuleStatus.DRAFT) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_NOT_DRAFT", message: "Only draft share rules can be previewed." } });
+  const partners = await prisma.branchPartnerAgreement.findMany({
+    where: {
+      branchId: rule.branchId, status: BranchPartnerAgreementStatus.ACTIVE,
+      startDate: { lte: rule.effectiveFrom },
+      OR: [{ endDate: null }, { endDate: { gt: rule.effectiveFrom } }]
+    },
+    select: { userId: true, participationWeightBps: true, partner: { select: { name: true, email: true } } },
+    orderBy: { userId: "asc" }
+  });
+  if (!partners.length) return res.status(409).json({ error: { code: "BRANCH_PARTNERS_REQUIRED", message: "At least one active partner agreement is required before a share preview can be generated." } });
+  let eligibleBase = new Prisma.Decimal(body.baseAmount);
+  const deductions = [
+    [rule.excludeTaxes, body.taxAmount],
+    [rule.excludeDiscounts, body.discountAmount],
+    [rule.excludeRefunds, body.refundAmount],
+    [rule.excludePassThroughExpenses, body.passThroughExpenseAmount],
+    [rule.excludeMaterialLabourCosts, body.materialLabourCostAmount],
+    [rule.excludeFinanceCharges, body.financeChargeAmount],
+    [rule.excludeReferralRewards, body.referralRewardAmount]
+  ] as const;
+  for (const [exclude, amount] of deductions) if (exclude) eligibleBase = eligibleBase.minus(amount);
+  if (eligibleBase.isNegative()) return res.status(400).json({ error: { code: "NEGATIVE_ELIGIBLE_BASE", message: "Configured exclusions exceed the sample base amount." } });
+  let totalShare = eligibleBase.mul(rule.rateBasisPoints).div(10000);
+  if (rule.floorAmount && totalShare.lessThan(rule.floorAmount)) totalShare = rule.floorAmount;
+  if (rule.capAmount && totalShare.greaterThan(rule.capAmount)) totalShare = rule.capAmount;
+  totalShare = new Prisma.Decimal(totalShare.toFixed(rule.roundingScale));
+  const totalWeight = partners.reduce((sum, partner) => sum + partner.participationWeightBps, 0);
+  const allocationValid = rule.allocationMethod === BranchPartnerAllocationMethod.EQUAL_SPLIT || totalWeight === 10000;
+  const allocations: Array<{ userId: string; name: string; weightBasisPoints: number; amount: string }> = [];
+  if (allocationValid) {
+    let allocated = new Prisma.Decimal(0);
+    partners.forEach((partner, index) => {
+      const weight = rule.allocationMethod === BranchPartnerAllocationMethod.EQUAL_SPLIT ? 10000 / partners.length : partner.participationWeightBps;
+      const amount = index === partners.length - 1
+        ? totalShare.minus(allocated)
+        : new Prisma.Decimal(totalShare.mul(weight).div(10000).toFixed(rule.roundingScale));
+      allocated = allocated.plus(amount);
+      allocations.push({ userId: partner.userId, name: partner.partner.name, weightBasisPoints: weight, amount: amount.toFixed(rule.roundingScale) });
+    });
+  }
+  const snapshot = {
+    baseAmount: body.baseAmount, deductions: {
+      taxes: rule.excludeTaxes ? body.taxAmount : 0,
+      discounts: rule.excludeDiscounts ? body.discountAmount : 0,
+      refunds: rule.excludeRefunds ? body.refundAmount : 0,
+      passThroughExpenses: rule.excludePassThroughExpenses ? body.passThroughExpenseAmount : 0,
+      materialLabourCosts: rule.excludeMaterialLabourCosts ? body.materialLabourCostAmount : 0,
+      financeCharges: rule.excludeFinanceCharges ? body.financeChargeAmount : 0,
+      referralRewards: rule.excludeReferralRewards ? body.referralRewardAmount : 0
+    },
+    calculationBase: rule.calculationBase, rateBasisPoints: rule.rateBasisPoints,
+    eligibleBase: eligibleBase.toFixed(rule.roundingScale), totalShare: totalShare.toFixed(rule.roundingScale),
+    allocationMethod: rule.allocationMethod, totalPartnerWeightBasisPoints: totalWeight, allocationValid,
+    partners: partners.map(partner => ({ userId: partner.userId, weightBasisPoints: partner.participationWeightBps })),
+    allocations, roundingScale: rule.roundingScale, capAmount: rule.capAmount?.toString() ?? null, floorAmount: rule.floorAmount?.toString() ?? null
+  };
+  const saved = await prisma.$transaction(async tx => {
+    const updated = await tx.branchShareRule.update({ where: { id }, data: { previewedAt: new Date(), previewSnapshot: snapshot as Prisma.InputJsonValue } });
+    await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_PREVIEWED", "BranchShareRule", id, { branchId: rule.branchId, version: rule.version, calculationBase: rule.calculationBase, totalShare: totalShare.toFixed(rule.roundingScale), allocationValid });
+    return updated;
+  });
+  return res.json({ rule: saved, preview: snapshot, message: allocationValid ? "Worked sample preview saved. Review the inputs before independent approval." : "Preview saved, but fixed partner weights must total 10,000 basis points before approval." });
 }));
 
 app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {

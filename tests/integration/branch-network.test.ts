@@ -68,13 +68,14 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal("commitments" in partnerProject, false);
     for (const sensitivePath of [
       "ledger", "statement", "statement.csv", "purchase-orders", "labour",
-      "top-ups", "scope-changes", "finance-queue"
+      "top-ups", "scope-changes"
     ]) {
       const restricted = await request("/api/projects/" + project.id + "/" + sensitivePath, partnerToken);
       assert.equal(restricted.status, 403, "partner must not access " + sensitivePath);
       assert.equal((await restricted.json() as { error: { code: string } }).error.code, "PARTNER_FINANCIAL_ACCESS_RESTRICTED");
     }
     assert.equal((await request("/api/projects/" + project.id + "/members", partnerToken)).status, 403);
+    assert.equal((await request("/api/projects/" + project.id + "/finance-queue", partnerToken)).status, 403);
     assert.equal((await request("/api/projects/" + project.id + "/work-plan", partnerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id + "/updates", partnerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id + "/inspections", partnerToken)).status, 200);

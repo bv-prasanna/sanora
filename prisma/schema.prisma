@@ -162,6 +162,13 @@ enum BranchShareRuleStatus {
   RETIRED
 }
 
+enum BranchPartnerAllocationMethod {
+  EQUAL_SPLIT
+  FIXED_WEIGHTS
+  ROLE_BASED
+  CUSTOM_EFFECTIVE_DATED
+}
+
 enum BranchAttributionSource {
   LEAD
   PROJECT
@@ -177,6 +184,12 @@ model Branch {
   city        String
   state       String
   country     String       @default("India")
+  contactName String?
+  contactPhone String?
+  contactEmail String?
+  serviceTerritories String[] @default([])
+  startDate   DateTime     @default(now())
+  endDate     DateTime?
   status      BranchStatus @default(ACTIVE)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
@@ -210,6 +223,8 @@ model BranchPartnerAgreement {
   status             BranchPartnerAgreementStatus  @default(DRAFT)
   startDate          DateTime
   endDate            DateTime?
+  participationWeightBps Int                    @default(10000)
+  participationRole String?
   agreementReference String?
   notes              String?
   createdById        String
@@ -234,6 +249,7 @@ model BranchShareRule {
   branchId         String
   businessType     BranchBusinessType
   rateBasisPoints  Int
+  allocationMethod BranchPartnerAllocationMethod @default(EQUAL_SPLIT)
   effectiveFrom    DateTime
   effectiveTo      DateTime?
   status           BranchShareRuleStatus @default(DRAFT)

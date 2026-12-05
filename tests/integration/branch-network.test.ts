@@ -61,7 +61,23 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", adminToken, {})).status, 403);
     assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", directorToken, {})).status, 200);
     assert.equal((await request("/api/projects/" + project.id, managerToken)).status, 200);
-    assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 200);
+    const partnerProjectResponse = await request("/api/projects/" + project.id, partnerToken);
+    assert.equal(partnerProjectResponse.status, 200);
+    const partnerProject = (await partnerProjectResponse.json() as { project: Record<string, unknown> }).project;
+    assert.equal("estimates" in partnerProject, false);
+    assert.equal("commitments" in partnerProject, false);
+    for (const sensitivePath of [
+      "ledger", "statement", "statement.csv", "purchase-orders", "labour",
+      "top-ups", "scope-changes", "finance-queue"
+    ]) {
+      const restricted = await request("/api/projects/" + project.id + "/" + sensitivePath, partnerToken);
+      assert.equal(restricted.status, 403, "partner must not access " + sensitivePath);
+      assert.equal((await restricted.json() as { error: { code: string } }).error.code, "PARTNER_FINANCIAL_ACCESS_RESTRICTED");
+    }
+    assert.equal((await request("/api/projects/" + project.id + "/members", partnerToken)).status, 403);
+    assert.equal((await request("/api/projects/" + project.id + "/work-plan", partnerToken)).status, 200);
+    assert.equal((await request("/api/projects/" + project.id + "/updates", partnerToken)).status, 200);
+    assert.equal((await request("/api/projects/" + project.id + "/inspections", partnerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id, otherToken)).status, 404);
     const invitedEmail = "branch-invited-" + suffix + "@sanora.test";
     const invitationResponse = await request("/api/customer-invitations", managerToken, { name: "Branch invited customer", email: invitedEmail });

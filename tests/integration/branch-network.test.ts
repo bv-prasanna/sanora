@@ -123,8 +123,13 @@ test("branch assignments isolate projects and partner access requires approved a
     });
     assert.equal(invalidWeightRuleResponse.status, 201);
     const invalidWeightRule = (await invalidWeightRuleResponse.json() as { rule: { id: string } }).rule;
+    const approvalWithoutPreview = await request("/api/branch-share-rules/" + invalidWeightRule.id + "/approve", directorToken, {});
+    assert.equal(approvalWithoutPreview.status, 409);
+    assert.equal((await approvalWithoutPreview.json() as { error: { code: string } }).error.code, "BRANCH_SHARE_RULE_PREVIEW_REQUIRED");
     assert.equal((await request("/api/branch-share-rules/" + invalidWeightRule.id + "/preview", adminToken, { baseAmount: 100000 })).status, 200);
-    assert.equal((await request("/api/branch-share-rules/" + invalidWeightRule.id + "/approve", directorToken, {})).status, 409);
+    const invalidWeightApproval = await request("/api/branch-share-rules/" + invalidWeightRule.id + "/approve", directorToken, {});
+    assert.equal(invalidWeightApproval.status, 409);
+    assert.equal((await invalidWeightApproval.json() as { error: { code: string } }).error.code, "BRANCH_PARTNER_WEIGHTS_INVALID");
 
     const propertyRuleAResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
       businessType: "PROPERTY", rateBasisPoints: 500, allocationMethod: "FIXED_WEIGHTS", effectiveFrom: new Date(Date.now() - 60_000).toISOString()

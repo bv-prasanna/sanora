@@ -86,3 +86,13 @@ Detailed API and workflow boundaries are documented in docs/BRANCH-PARTNER-OPERA
 ## Branch operations scope update — 2026-12-05
 
 The initial portal now supports branch creation, branch membership assignment/revocation, customer invitation assignment to a branch, project branch selection, partner agreement draft/approval/suspension/termination and share-rule draft/approval/retirement. Branch Manager project/customer/staff/lead queries are branch scoped; Branch Partner views require an active approved agreement and remain read-only.
+
+
+## Branch partner data-access hardening — 2026-12-06
+
+- Branch Partner project list/detail responses use explicit field allowlists; estimates and commitments are not serialized.
+- Branch Partner access is denied for project ledger, statement/CSV, purchase orders, labour records, top-ups and scope-change records. Project membership and finance-queue routes remain unavailable.
+- Partner-visible work plan, updates, inspections and documents are limited to customer-visible records; document download checks customer visibility and update visibility.
+- Branch Partner role is excluded from staff/customer/lead management routes and from project member management.
+- PostgreSQL integration tests now assert sensitive-route denial, response field minimisation and the allowed read-only project surfaces. These tests are part of the current CI validation and must pass before merge.
+- This is least-privilege hardening for the partner role, not proof that every role/action combination across the entire application has been exhaustively tested. The full authorization matrix, browser E2E and independent security review remain open.

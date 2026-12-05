@@ -181,7 +181,7 @@
         finally { link.disabled = false; link.textContent = "Download"; }
       });
       line.append(info, link);
-      if (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role)) {
+      if (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER"].includes(currentUser?.role)) {
         const visibility = window.document.createElement("button"); visibility.type = "button"; visibility.className = "task-action"; visibility.textContent = document.customerVisible ? "Make internal" : "Publish";
         visibility.addEventListener("click", async () => {
           visibility.disabled = true;
@@ -352,7 +352,7 @@
         }
         card.append(actions);
       }
-      const canReview = !customer && ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role) && item.status === "SUBMITTED";
+      const canReview = !customer && ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER"].includes(currentUser?.role) && item.status === "SUBMITTED";
       if (canReview) {
         const actions = window.document.createElement("div"); actions.className = "scope-change-actions";
         for (const decision of ["APPROVED", "REJECTED"]) {
@@ -445,7 +445,7 @@
       main.append(title, meta);
       const progress = window.document.createElement("span"); progress.className = "task-percent"; progress.textContent = Math.max(0, Math.min(100, Number(task.progressPercent || 0))) + "%";
       item.append(main, progress);
-      if (currentUser?.role !== "CUSTOMER" && ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role)) {
+      if (currentUser?.role !== "CUSTOMER" && ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role)) {
         const action = window.document.createElement("button"); action.type = "button"; action.className = "task-action";
         const nextStatus = task.status === "TODO" || task.status === "BLOCKED" ? "IN_PROGRESS" : task.status === "IN_PROGRESS" || task.status === "IN_REVIEW" ? "COMPLETED" : null;
         if (nextStatus) { action.textContent = nextStatus === "COMPLETED" ? "Complete" : "Start / resume"; action.addEventListener("click", () => updateTaskStatus(task, nextStatus)); item.append(action); }
@@ -481,7 +481,7 @@
     if (fromValue && toValue && fromValue > toValue) return empty(container, "The start date must be on or before the end date.");
     if (!currentSiteUpdates.length) return empty(container, "No customer-visible site updates have been published yet.");
     if (!filtered.length) return empty(container, "No site updates match these filters.");
-    const manager = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
+    const manager = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER"].includes(currentUser?.role);
     for (const update of filtered.slice(0, 100)) {
       const card = window.document.createElement("article"); card.className = "site-update";
       const category = window.document.createElement("span"); category.className = "eyebrow"; category.textContent = titleCase(update.category);
@@ -658,11 +658,11 @@
       api("/projects/" + encodeURIComponent(projectId) + "/scope-changes"),
       api("/projects/" + encodeURIComponent(projectId) + "/inspections"),
       api("/projects/" + encodeURIComponent(projectId) + "/work-plan"),
-      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role) ? api("/projects/" + encodeURIComponent(projectId) + "/members") : Promise.resolve({ members: [] })),
+      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role) ? api("/projects/" + encodeURIComponent(projectId) + "/members") : Promise.resolve({ members: [] })),
       (["SUPER_ADMIN", "DIRECTOR", "FINANCE"].includes(currentUser?.role) ? api("/projects/" + encodeURIComponent(projectId) + "/finance-queue") : Promise.resolve({})),
       api("/projects/" + encodeURIComponent(projectId) + "/statement"),
-      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "PROCUREMENT"].includes(currentUser?.role) ? api("/vendors") : Promise.resolve({ vendors: [] })),
-      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role) ? api("/staff") : Promise.resolve({ staff: [] }))
+      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "PROCUREMENT"].includes(currentUser?.role) ? api("/vendors") : Promise.resolve({ vendors: [] })),
+      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER"].includes(currentUser?.role) ? api("/staff") : Promise.resolve({ staff: [] }))
     ]);
     populatePlanningForms(members.members || [], workPlan.milestones || []);
     populateVendorSelect(vendorsResult.vendors || []);

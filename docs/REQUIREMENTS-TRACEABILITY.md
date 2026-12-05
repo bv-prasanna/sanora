@@ -2,7 +2,7 @@
 
 **Source baseline:** `docs/BRD.md` v1.6 plus the construction funding clarification and linked product specifications.  
 **Purpose:** make progress measurable across backend, frontend, mobile, integrations, quality and operational readiness.  
-**Status date:** 2026-12-05.
+**Status date:** 2026-12-06.
 
 This is a delivery-control document, not a declaration of production readiness. A feature is not considered complete merely because a schema, endpoint or static page exists. Completion requires its user workflow, authorization, validation, error/status feedback, persistence, auditability and relevant tests to work together.
 
@@ -40,7 +40,7 @@ This is a delivery-control document, not a declaration of production readiness. 
 | Reports and operational dashboards | Partially implemented | Staff operations overview and project/customer statements | Finance close, branch, referral, property inventory, procurement and audit reports |
 | Security and non-functional quality | Partially implemented | Helmet, CORS allowlist, rate limiting (including login), Zod validation, JWT HS256/subject/issuer/audience validation, current-account/role refresh, correlation IDs, route contracts, idempotency and audit logging | Fail-closed malware scanning, MFA/password reset and session management, exhaustive role matrix, SAST/dependency/secret scanning gates, production secret/proxy/CSP review, monitoring, threat model, penetration test, load test and backup/restore drill |
 | UI/UX status and accessibility | Partially implemented | Live status regions, form feedback contracts, mobile navigation state, PWA install feedback | Real-browser keyboard/screen-reader checks, visual regression, responsive breakpoints and complete empty/loading/error/success-state audit |
-| Automated quality and coverage | Partially implemented | 66 full-suite tests, PostgreSQL-backed API integration and configured coverage gate: 100.00% lines, 98.23% branches, 99.53% functions for the documented coverage scope | Extend integration coverage across all workflows; separately instrument route/frontend code; add browser/device E2E and publish coverage scope/trend |
+| Automated quality and coverage | Partially implemented | 90 full-suite tests (87 in the configured coverage run), PostgreSQL-backed API integration and configured coverage gate: 100.00% lines, 98.09% branches, 99.32% functions for the documented coverage scope | Extend integration coverage across all workflows; separately instrument route/frontend code; add browser/device E2E and publish coverage scope/trend |
 
 ## Quality gates
 
@@ -55,7 +55,7 @@ A requirement is eligible to be marked complete only when applicable checks pass
 
 ## Coverage interpretation
 
-The latest successful CI run executes 66 full-suite tests (64 in the configured coverage run) and reports 100.00% line, 98.23% branch and 99.53% function coverage. The configured `npm run test:coverage` gate enforces 98% line, branch and function coverage for the compiled domain/shared modules included by the coverage harness. It is **not** a whole-application percentage: Express route handlers, browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are not all included in that denominator. PostgreSQL-backed integration tests add workflow evidence but do not change the scope of the configured coverage report.
+The latest successful CI run on branch head `a666417574e088462f6ff0e9768252dc0f34932d` executes 90 full-suite tests (87 in the configured coverage run) and reports 100.00% line, 98.09% branch and 99.32% function coverage. The configured `npm run test:coverage` gate enforces 98% line, branch and function coverage for the compiled domain/shared modules included by the coverage harness. It is **not** a whole-application percentage: Express route handlers, browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are not all included in that denominator. PostgreSQL-backed integration tests add workflow evidence but do not change the scope of the configured coverage report.
 
 Do not publish a single overall completion percentage until each BRD acceptance criterion is decomposed into an atomic, testable item and the denominator is agreed. Report separate backend, frontend, mobile, integration, operational and quality completion rates from that inventory. Do not count a partially implemented module as complete.
 
@@ -96,3 +96,13 @@ The initial portal now supports branch creation, branch membership assignment/re
 - Branch Partner role is excluded from staff/customer/lead management routes and from project member management.
 - PostgreSQL integration tests now assert sensitive-route denial, response field minimisation and the allowed read-only project surfaces. These tests are part of the current CI validation and must pass before merge.
 - This is least-privilege hardening for the partner role, not proof that every role/action combination across the entire application has been exhaustively tested. The full authorization matrix, browser E2E and independent security review remain open.
+
+
+## Latest branch-network verification — 2026-12-06
+
+- GitHub Actions Sanora CI: **passed** on branch head `a666417574e088462f6ff0e9768252dc0f34932d`.
+- GitHub Actions CodeQL: **passed** on the same head.
+- TypeScript type-check: passed.
+- Full automated suite: 90 tests passed, 0 failed.
+- Configured coverage suite: 87 tests passed, 0 failed; 100.00% line, 98.09% branch and 99.32% function coverage for the documented harness scope.
+- These figures are not whole-product completion percentages and do not replace browser E2E, provider tests, real-device validation, deployment/UAT or independent security assessment.

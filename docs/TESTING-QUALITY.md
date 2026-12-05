@@ -1,6 +1,6 @@
 # Sanora UI, UX and test quality
 
-**Status date:** 2026-12-04  
+**Status date:** 2026-12-05  
 **Commands:** `npm test` and `npm run test:coverage`
 
 ## Page and interaction checks
@@ -78,3 +78,10 @@ The exact status is part of the API contract; UI messages should preserve the se
 7. Complete backup/restore drills, load/performance tests, production monitoring, security review and business/legal/accounting sign-off.
 
 Do not treat this report as a production-readiness certification or as a whole-product completion percentage.
+
+
+## Security regression coverage
+
+The API security contract now checks that every non-public route is authenticated, JWT verification pins HS256 and requires the expected issuer/audience and a non-empty subject, and login throttling/correlation middleware are registered. PostgreSQL-backed API integration verifies that an anonymous protected request returns `401 UNAUTHORIZED`, echoes a valid correlation ID, and that issued JWT claims include the database user ID in `sub`, issuer, audience and expiry. Invalid correlation IDs are replaced with generated IDs. The login limiter returns a stable `429 LOGIN_RATE_LIMITED` response.
+
+These tests do not replace the remaining security release gates: malware scanner integration, file-signature tests, MFA/session revocation, exhaustive role × action × project authorization tests, SAST/dependency/secret scanning, real bucket-policy checks, penetration testing and operational restore/incident drills. See [SECURITY-BASELINE.md](./SECURITY-BASELINE.md).

@@ -172,6 +172,42 @@ app.get("/api/branches", authenticate, asyncRoute(async (req, res) => {
   return res.json({ branches });
 }));
 
+app.get("/api/branches/:id", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branches." } });
+  const id = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(id)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const branchRecord = await prisma.branch.findUnique({
+    where: { id },
+    include: { _count: { select: { projects: true, leads: true, memberships: true, partnerAgreements: true, shareRules: true } } }
+  });
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  return res.json({ branch: branchRecord });
+}));
+
+app.get("/api/branches/:id/partner-agreements", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view partner agreements." } });
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const agreements = await prisma.branchPartnerAgreement.findMany({
+    where: { branchId, ...(req.user!.role === UserRole.BRANCH_PARTNER ? { userId: req.user!.id } : {}) },
+    orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+    include: { partner: { select: { id: true, name: true, email: true, phone: true, role: true } }, createdBy: { select: { id: true, name: true } }, reviewedBy: { select: { id: true, name: true } } }
+  });
+  return res.json({ agreements });
+}));
+
+app.get("/api/branches/:id/share-rules", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view share rules." } });
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const rules = await prisma.branchShareRule.findMany({
+    where: { branchId, ...(branchGlobalReadRoles.includes(req.user!.role) ? {} : { status: BranchShareRuleStatus.APPROVED }) },
+    orderBy: [{ businessType: "asc" }, { effectiveFrom: "desc" }],
+    include: { createdBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } } }
+  });
+  return res.json({ rules });
+}));
+
 app.post("/api/branches", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
   const body = z.object({
     code: z.string().trim().min(2).max(24).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
@@ -957,6 +993,10 @@ app.post("/api/projects", authenticate, allow(...customerAdminRoles), asyncRoute
   const code = "SNR-" + new Date().getFullYear().toString().slice(-2) + "-" + randomUUID().slice(0, 6).toUpperCase();
   const project = await prisma.$transaction(async tx => {
     const p = await tx.project.create({ data: { ...body, branchId, code, createdById: req.user!.id } });
+    if (branchId) {
+      const attribution = await tx.branchAttribution.create({ data: { branchId, sourceType: BranchAttributionSource.PROJECT, sourceId: p.id, assignedById: req.user!.id, notes: "Assigned during project creation." } });
+      await audit(tx, req.user!.id, "PROJECT_BRANCH_ATTRIBUTED", "Project", p.id, { branchId, attributionId: attribution.id });
+    }
     await tx.projectMember.create({ data: { projectId: p.id, userId: body.customerId, access: "VIEW" } });
     await tx.projectMember.create({ data: { projectId: p.id, userId: req.user!.id, access: "MANAGE" } });
     await audit(tx, req.user!.id, "PROJECT_CREATED", "Project", p.id, { code, customerId: body.customerId });

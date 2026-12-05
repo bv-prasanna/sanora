@@ -169,6 +169,13 @@ enum BranchPartnerAllocationMethod {
   FIXED_WEIGHTS
 }
 
+enum BranchShareCalculationBase {
+  CONTRACT_VALUE
+  ELIGIBLE_COLLECTED_AMOUNT
+  NET_REVENUE
+  GROSS_MARGIN
+}
+
 enum BranchAttributionSource {
   LEAD
   PROJECT
@@ -250,7 +257,21 @@ model BranchShareRule {
   businessType     BranchBusinessType
   version          Int                       @default(1)
   rateBasisPoints  Int
+  calculationBase  BranchShareCalculationBase @default(ELIGIBLE_COLLECTED_AMOUNT)
   allocationMethod BranchPartnerAllocationMethod @default(EQUAL_SPLIT)
+  capAmount        Decimal? @db.Decimal(18, 2)
+  floorAmount      Decimal? @db.Decimal(18, 2)
+  excludeTaxes     Boolean @default(true)
+  excludeDiscounts Boolean @default(true)
+  excludeRefunds   Boolean @default(true)
+  excludePassThroughExpenses Boolean @default(true)
+  excludeMaterialLabourCosts Boolean @default(true)
+  excludeFinanceCharges Boolean @default(true)
+  excludeReferralRewards Boolean @default(true)
+  roundingScale    Int @default(2)
+  eligibleMilestones String[] @default([])
+  previewedAt      DateTime?
+  previewSnapshot  Json?
   effectiveFrom    DateTime
   effectiveTo      DateTime?
   status           BranchShareRuleStatus @default(DRAFT)

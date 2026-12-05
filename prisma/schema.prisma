@@ -165,8 +165,6 @@ enum BranchShareRuleStatus {
 enum BranchPartnerAllocationMethod {
   EQUAL_SPLIT
   FIXED_WEIGHTS
-  ROLE_BASED
-  CUSTOM_EFFECTIVE_DATED
 }
 
 enum BranchAttributionSource {

@@ -78,3 +78,15 @@ test("production startup requires explicit CORS and reverse-proxy configuration"
   assert.match(source, /NODE_ENV === "production" && process\.env\.TRUST_PROXY_HOPS === undefined/);
   assert.match(source, /NODE_ENV === "production" && !process\.env\.CORS_ORIGIN/);
 });
+
+
+test("authenticated sessions require a live database record and support logout revocation", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  const schema = await readFile(new URL("../prisma/schema.prisma", import.meta.url), "utf8");
+  assert.match(schema, /model AuthSession \\{[\\s\\S]*expiresAt DateTime[\\s\\S]*revokedAt DateTime\\?/);
+  assert.match(source, /typeof decoded\\.jti !== "string" \\|\\| !decoded\\.jti/);
+  assert.match(source, /prisma\\.authSession\\.findFirst\\([\\s\\S]*revokedAt: null[\\s\\S]*expiresAt: \\{ gt: new Date\\(\\) \\}/);
+  assert.match(source, /jwtid: sessionId/);
+  assert.match(source, /app\\.post\\("\\/api\\/auth\\/logout", authenticate/);
+  assert.match(source, /prisma\\.authSession\\.updateMany\\([\\s\\S]*revokedAt: new Date\\(\\)/);
+});

@@ -111,6 +111,21 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal(overlappingRuleResponse.status, 201);
     const overlappingRule = (await overlappingRuleResponse.json() as { rule: { id: string } }).rule;
     assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/approve", directorToken, {})).status, 409);
+    const visibleRules = await request("/api/branches/" + branch.id + "/share-rules", managerToken);
+    assert.equal((await visibleRules.json() as { rules: unknown[] }).rules.length, 1);
+    assert.equal((await request("/api/branch-share-rules/" + rule.id + "/retire", directorToken, { reason: "Updated commercial arrangement" })).status, 200);
+    const rulesAfterRetirement = await request("/api/branches/" + branch.id + "/share-rules", managerToken);
+    assert.equal((await rulesAfterRetirement.json() as { rules: unknown[] }).rules.length, 0);
+
+    assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/suspend", directorToken, { reason: "Temporary compliance review" })).status, 200);
+    assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 404);
+    assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/terminate", directorToken, { reason: "Partnership ended by mutual decision" })).status, 200);
+
+    const revokeMembership = await fetch(base + "/api/branches/" + branch.id + "/members/" + manager!.id, {
+      method: "DELETE", headers: { Authorization: "Bearer " + adminToken }
+    });
+    assert.equal(revokeMembership.status, 200);
+    assert.equal((await request("/api/projects/" + project.id, managerToken)).status, 404);
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
     if (projectIds.length) await prisma.project.deleteMany({ where: { id: { in: projectIds } } });

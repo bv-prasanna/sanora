@@ -25,7 +25,7 @@
 ## Security changes in this release
 
 - JWTs now use a required `sub` subject instead of relying on a custom `id` claim.
-- Every login now creates a persisted `AuthSession` with the JWT `jti` and matching expiry. Every authenticated API request requires that session to exist, remain unrevoked and remain unexpired. `POST /api/auth/logout` revokes the current session; replaying its still-cryptographically-valid JWT is rejected. The portal requests revocation when the user signs out.
+- Every login now creates a persisted `AuthSession` with the JWT `jti` and matching expiry. Every authenticated API request requires that session to exist, remain unrevoked and remain unexpired. `POST /api/auth/logout` revokes the current session and `POST /api/auth/logout-all` revokes every active session for the account; replaying still-cryptographically-valid JWTs is rejected. The portal requests revocation when the user signs out.
 - Document completion checks file signatures and streams the private object through ClamAV; missing/unavailable scanner blocks completion, infected content is marked `REJECTED`, and only a clean verdict permits `AVAILABLE`.
 - Verification pins `HS256` and requires issuer `sanora-api` and audience `sanora-client`.
 - Invalid/missing/expired sessions return a consistent `401` `UNAUTHORIZED` error with a correlation ID.
@@ -61,6 +61,6 @@
 
 ## Verification
 
-Run `npm test` and `npm run test:coverage` with PostgreSQL 16 available. The integration suite verifies anonymous `401 UNAUTHORIZED`, response correlation IDs, JWT `sub`/`jti`/issuer/audience/expiry claims, persisted session expiry, logout revocation and rejection of replayed tokens. The static route contract verifies authentication middleware on every non-public API route.
+Run `npm test` and `npm run test:coverage` with PostgreSQL 16 available. The integration suite verifies anonymous `401 UNAUTHORIZED`, response correlation IDs, JWT `sub`/`jti`/issuer/audience/expiry claims, persisted session expiry, individual and account-wide logout revocation, and rejection of replayed tokens. The static route contract verifies authentication middleware on every non-public API route.
 
 Security checks are not complete merely because these tests pass. Scanner deployment/operations, archive inspection, real object-store policy, deployment secrets, role-matrix testing, browser/device testing and independent penetration testing remain release gates.

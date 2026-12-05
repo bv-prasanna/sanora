@@ -106,3 +106,11 @@ The initial portal now supports branch creation, branch membership assignment/re
 - Full automated suite: 90 tests passed, 0 failed.
 - Configured coverage suite: 87 tests passed, 0 failed; 100.00% line, 98.09% branch and 99.32% function coverage for the documented harness scope.
 - These figures are not whole-product completion percentages and do not replace browser E2E, provider tests, real-device validation, deployment/UAT or independent security assessment.
+
+
+## Branch attribution workflow update — 2026-12-06
+
+- Added a corporate-only candidate endpoint for unallocated projects and leads (bounded to the latest 200 of each).
+- Added a branch portal workflow to select an unallocated project or enquiry and attribute it to the selected branch with an optional reason.
+- Added a scoped attribution register showing source type, project/lead name, status, attribution date and assigning actor. Branch Managers can read only their own branch; Branch Partners are denied.
+- Attribution remains immutable in the initial workflow. Reassignment and split-credit need a separate dual-approved audit workflow.

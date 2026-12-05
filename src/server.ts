@@ -358,7 +358,7 @@ app.post("/api/branch-partner-agreements/:id/suspend", authenticate, allow(UserR
   if (agreement.status !== BranchPartnerAgreementStatus.ACTIVE) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_ACTIVE", message: "Only active agreements can be suspended." } });
   if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot suspend their own agreement." } });
   const updated = await prisma.$transaction(async tx => {
-    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.SUSPENDED, reviewedById: req.user!.id, reviewedAt: new Date(), notes: [agreement.notes, "Suspended: " + body.reason].filter(Boolean).join("\\n") } });
+    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.SUSPENDED, reviewedById: req.user!.id, reviewedAt: new Date(), notes: [agreement.notes, "Suspended: " + body.reason].filter(Boolean).join("\n") } });
     await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_SUSPENDED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId, reason: body.reason });
     return saved;
   });
@@ -373,7 +373,7 @@ app.post("/api/branch-partner-agreements/:id/terminate", authenticate, allow(Use
   if (![BranchPartnerAgreementStatus.ACTIVE, BranchPartnerAgreementStatus.SUSPENDED].includes(agreement.status)) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_TERMINABLE", message: "Only active or suspended agreements can be terminated." } });
   if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot terminate their own agreement." } });
   const updated = await prisma.$transaction(async tx => {
-    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.TERMINATED, reviewedById: req.user!.id, reviewedAt: new Date(), notes: [agreement.notes, "Terminated: " + body.reason].filter(Boolean).join("\\n") } });
+    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.TERMINATED, reviewedById: req.user!.id, reviewedAt: new Date(), notes: [agreement.notes, "Terminated: " + body.reason].filter(Boolean).join("\n") } });
     await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_TERMINATED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId, reason: body.reason });
     return saved;
   });
@@ -431,7 +431,7 @@ app.post("/api/branch-share-rules/:id/retire", authenticate, allow(UserRole.SUPE
   if (rule.status !== BranchShareRuleStatus.APPROVED) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_NOT_ACTIVE", message: "Only approved share rules can be retired." } });
   if (!isMakerCheckerValid(rule.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The share rule creator cannot retire their own rule." } });
   const updated = await prisma.$transaction(async tx => {
-    const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.RETIRED, approvedById: req.user!.id, approvedAt: new Date(), notes: [rule.notes, "Retired: " + body.reason].filter(Boolean).join("\\n") } });
+    const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.RETIRED, approvedById: req.user!.id, approvedAt: new Date(), notes: [rule.notes, "Retired: " + body.reason].filter(Boolean).join("\n") } });
     await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_RETIRED", "BranchShareRule", id, { branchId: rule.branchId, businessType: rule.businessType, reason: body.reason });
     return saved;
   });

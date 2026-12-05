@@ -85,6 +85,13 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal(managerCreatedProject.branchId, branch.id);
     const crossBranchCreate = await request("/api/projects", managerToken, { name: "Cross-branch attempt", customerId: customer!.id, branchId: otherBranch.id });
     assert.equal(crossBranchCreate.status, 403);
+    const managerStaff = await request("/api/staff", managerToken);
+    assert.equal(managerStaff.status, 200);
+    const managerStaffIds = (await managerStaff.json() as { staff: Array<{ id: string }> }).staff.map(item => item.id);
+    assert.ok(managerStaffIds.includes(manager!.id));
+    assert.ok(!managerStaffIds.includes(other!.id));
+    assert.equal((await request("/api/staff", partnerToken)).status, 403);
+
     const managerList = await request("/api/projects", managerToken);
     const managerProjectIds = (await managerList.json() as { projects: Array<{ id: string }> }).projects.map(item => item.id);
     assert.ok(managerProjectIds.includes(project.id));

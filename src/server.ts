@@ -45,7 +45,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use(rateLimit({ windowMs: 60_000, limit: 120, skip: () => process.env.NODE_ENV === "test", standardHeaders: "draft-8", legacyHeaders: false }));
 app.use("/api", (_req, res, next) => { res.setHeader("Cache-Control", "no-store, private"); next(); });
 
-type AuthUser = { id: string; email: string; role: UserRole };
+type AuthUser = { id: string; email: string; role: UserRole; sessionId: string };
 type AuthedRequest = Request & { user?: AuthUser };
 const routeParam = (req: Request, key: string): string => { const value = req.params[key]; if (typeof value !== "string") throw Object.assign(new Error("Invalid route parameter."), { status: 400, code: "INVALID_ROUTE_PARAMETER" }); return value; };
 const asyncRoute = (fn: (req: AuthedRequest, res: Response) => Promise<unknown>) =>
@@ -59,18 +59,28 @@ async function authenticate(req: AuthedRequest, res: Response, next: NextFunctio
     const decoded = jwt.verify(token, jwtSecret!, {
       algorithms: ["HS256"], issuer: jwtIssuer, audience: jwtAudience
     });
-    if (typeof decoded === "string" || typeof decoded.sub !== "string" || !decoded.sub) throw new Error("Invalid session subject");
+    if (typeof decoded === "string" || typeof decoded.sub !== "string" || !decoded.sub ||
+        typeof decoded.jti !== "string" || !decoded.jti) throw new Error("Invalid session claims");
     claims = decoded;
   } catch {
     return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Your session is invalid or expired. Please sign in again." }, correlationId: res.locals.correlationId });
   }
+  // Require a live server-side session so a stolen or logged-out JWT can be revoked immediately.
+  const session = await prisma.authSession.findFirst({
+    where: { id: claims.jti!, userId: claims.sub!, revokedAt: null, expiresAt: { gt: new Date() } },
+    select: { id: true, userId: true }
+  });
+  if (!session) return res.status(401).json({ error: { code: "SESSION_REVOKED", message: "Your session is no longer active. Please sign in again." }, correlationId: res.locals.correlationId });
   // Refresh account state and role on every request so deactivation and role changes take effect immediately.
   const currentUser = await prisma.user.findUnique({
     where: { id: claims.sub! },
     select: { id: true, email: true, role: true, active: true }
   });
-  if (!currentUser?.active) return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "This account is not active. Please contact Sanora support." }, correlationId: res.locals.correlationId });
-  req.user = { id: currentUser.id, email: currentUser.email, role: currentUser.role };
+  if (!currentUser?.active) {
+    await prisma.authSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "This account is not active. Please contact Sanora support." }, correlationId: res.locals.correlationId });
+  }
+  req.user = { id: currentUser.id, email: currentUser.email, role: currentUser.role, sessionId: session.id };
   return next();
 }
 const allow = (...roles: UserRole[]) => (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -189,11 +199,22 @@ app.post("/api/auth/login", loginLimiter, asyncRoute(async (req, res) => {
   if (!user || !user.active || !(await bcrypt.compare(body.password, user.passwordHash))) {
     return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Email or password is incorrect." }, correlationId: res.locals.correlationId });
   }
+  const sessionId = randomUUID();
   const token = jwt.sign({ email: user.email, role: user.role }, jwtSecret!, {
-    subject: user.id, issuer: jwtIssuer, audience: jwtAudience, algorithm: "HS256",
+    subject: user.id, jwtid: sessionId, issuer: jwtIssuer, audience: jwtAudience, algorithm: "HS256",
     expiresIn: (process.env.JWT_EXPIRES_IN || "8h") as jwt.SignOptions["expiresIn"]
   });
+  const claims = jwt.decode(token) as jwt.JwtPayload;
+  if (typeof claims.exp !== "number") throw new Error("Configured JWT expiry did not produce an expiration.");
+  await prisma.authSession.create({ data: { id: sessionId, userId: user.id, expiresAt: new Date(claims.exp * 1000) } });
   return res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+}));
+app.post("/api/auth/logout", authenticate, asyncRoute(async (req, res) => {
+  await prisma.authSession.updateMany({
+    where: { id: req.user!.sessionId, userId: req.user!.id, revokedAt: null },
+    data: { revokedAt: new Date() }
+  });
+  return res.status(204).end();
 }));
 app.get("/api/auth/me", authenticate, asyncRoute(async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, name: true, email: true, role: true, active: true } });

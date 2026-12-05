@@ -30,3 +30,16 @@ test("branch partner agreements and share rules require independent approval", a
   assert.ok(source.includes("isMakerCheckerValid(agreement.createdById, req.user!.id)"));
   assert.ok(source.includes("isMakerCheckerValid(rule.createdById, req.user!.id)"));
 });
+
+test("branch portal controls are role-gated and partner views remain read-only", async () => {
+  const html = await readFile(new URL("../portal.html", import.meta.url), "utf8");
+  const js = await readFile(new URL("../portal.js", import.meta.url), "utf8");
+  assert.ok(html.includes('id="branchOperations"'));
+  assert.ok(html.includes('id="branchCreateForm"'));
+  assert.ok(html.includes('id="branchAgreementForm"'));
+  assert.ok(html.includes('id="branchShareRuleForm"'));
+  assert.ok(js.includes("const isBranchAdmin = () =>"));
+  assert.ok(js.includes("const isBranchReader = () =>"));
+  assert.ok(js.includes('branchCandidates.filter(item => item.role === "BRANCH_PARTNER")'));
+  assert.ok(js.includes('const customerAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SALES"]'));
+});

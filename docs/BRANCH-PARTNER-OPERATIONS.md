@@ -29,6 +29,7 @@
 | Assign branch member | POST /api/branches/:id/members | Super Admin, Director, Corporate Operations |
 | Revoke branch member | DELETE /api/branches/:id/members/:userId | Super Admin, Director, Corporate Operations |
 | Draft partner agreement | POST /api/branches/:id/partner-agreements | Corporate branch administrators |
+| Invite a customer into a branch | POST /api/customer-invitations with branchId | Branch Manager for own branch; corporate administrators for any active branch |
 | Approve partner agreement | POST /api/branch-partner-agreements/:id/approve | Different Super Admin or Director |
 | Suspend/terminate agreement | POST /api/branch-partner-agreements/:id/suspend, POST /api/branch-partner-agreements/:id/terminate | Super Admin or Director; creator cannot self-terminate |
 | Draft share rule | POST /api/branches/:id/share-rules | Corporate branch administrators |
@@ -43,7 +44,8 @@
 - Branch Manager project creation requires an active assigned branch; non-corporate users cannot submit an arbitrary branch ID.
 - Branch Partner project access checks both membership and agreement dates/status; partner customer-list access is denied.
 - Branch Partner lead updates are denied; branch partner views are read-only.
-- Agreement and share-rule approvals enforce maker-checker and overlap checks.
+- Agreement and share-rule approvals enforce maker-checker, active branch/account checks, overlap checks and serializable transactions.
+- Membership revocation and agreement suspension/termination immediately remove branch-scoped access; share-rule retirement preserves original approval metadata.
 - Attribution and changes are audited.
 - Rates use integer basis points (0–10,000), avoiding floating-point share arithmetic.
 
@@ -53,7 +55,7 @@
 3. Branch share payout, monthly reconciliation, period lock and settlement evidence.
 4. Controlled reassignment with dual approval and attribution history.
 5. Branch-specific dashboards, export reports, lead attribution UI and complete operational reporting.
-6. Concurrency/serializable approval tests, exhaustive role matrix, branch member administration edge cases and browser E2E.
+6. True concurrent race tests for serializable approvals, exhaustive role matrix and browser E2E.
 7. Legal/accounting review of each partner agreement and share basis before any payout.
 
 Do not calculate or pay branch shares from this setup alone. Approved share rules are configuration only until accrual, reconciliation and settlement are implemented and signed off.

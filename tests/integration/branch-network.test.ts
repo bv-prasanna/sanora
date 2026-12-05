@@ -111,6 +111,13 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal(overlappingRuleResponse.status, 201);
     const overlappingRule = (await overlappingRuleResponse.json() as { rule: { id: string } }).rule;
     assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/approve", directorToken, {})).status, 409);
+    const invalidWeightRuleResponse = await request("/api/branches/" + otherBranch.id + "/share-rules", adminToken, {
+      businessType: "PROPERTY", rateBasisPoints: 500, allocationMethod: "FIXED_WEIGHTS", effectiveFrom: new Date(Date.now() - 60_000).toISOString()
+    });
+    assert.equal(invalidWeightRuleResponse.status, 201);
+    const invalidWeightRule = (await invalidWeightRuleResponse.json() as { rule: { id: string } }).rule;
+    assert.equal((await request("/api/branch-share-rules/" + invalidWeightRule.id + "/approve", directorToken, {})).status, 409);
+
     const propertyRuleAResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
       businessType: "PROPERTY", rateBasisPoints: 500, allocationMethod: "FIXED_WEIGHTS", effectiveFrom: new Date(Date.now() - 60_000).toISOString()
     });

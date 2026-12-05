@@ -249,7 +249,8 @@ app.post("/api/branches", authenticate, allow(...branchAdminRoles), asyncRoute(a
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional()
   }).superRefine((value, ctx) => {
-    if (value.endDate && value.startDate && new Date(value.endDate) <= new Date(value.startDate)) ctx.addIssue({ code: "custom", message: "Branch end date must be after its start date.", path: ["endDate"] });
+    const start = value.startDate ? new Date(value.startDate) : new Date();
+    if (value.endDate && new Date(value.endDate) <= start) ctx.addIssue({ code: "custom", message: "Branch end date must be after its start date.", path: ["endDate"] });
   }).parse(req.body);
   const branchRecord = await prisma.$transaction(async tx => {
     const created = await tx.branch.create({ data: { ...body, startDate: body.startDate ? new Date(body.startDate) : undefined, endDate: body.endDate ? new Date(body.endDate) : null } });
@@ -279,6 +280,9 @@ app.patch("/api/branches/:id", authenticate, allow(...branchAdminRoles), asyncRo
   if (!Object.keys(body).length) return res.status(400).json({ error: { code: "EMPTY_BRANCH_UPDATE", message: "Provide at least one branch field to update." } });
   const current = await prisma.branch.findUnique({ where: { id } });
   if (!current) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const nextStart = body.startDate ? new Date(body.startDate) : current.startDate;
+  const nextEnd = body.endDate === undefined ? current.endDate : body.endDate ? new Date(body.endDate) : null;
+  if (nextEnd && nextEnd <= nextStart) return res.status(400).json({ error: { code: "INVALID_BRANCH_DATES", message: "Branch end date must be after its start date." } });
   const updated = await prisma.$transaction(async tx => {
     const saved = await tx.branch.update({ where: { id }, data: { ...body, startDate: body.startDate ? new Date(body.startDate) : undefined, endDate: body.endDate ? new Date(body.endDate) : body.endDate } });
     await audit(tx, req.user!.id, "BRANCH_UPDATED", "Branch", id, { changes: Object.keys(body), status: saved.status });

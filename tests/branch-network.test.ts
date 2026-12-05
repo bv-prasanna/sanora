@@ -32,6 +32,10 @@ test("branch partner agreements and share rules require independent approval", a
   assert.ok(source.includes('app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)'));
   assert.ok(source.includes("isMakerCheckerValid(agreement.createdById, req.user!.id)"));
   assert.ok(source.includes("isMakerCheckerValid(rule.createdById, req.user!.id)"));
+  assert.ok(source.includes('app.delete("/api/branches/:id/members/:userId", authenticate, allow(...branchAdminRoles)'));
+  assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/suspend"'));
+  assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/terminate"'));
+  assert.ok(source.includes('app.post("/api/branch-share-rules/:id/retire"'));
 });
 
 test("branch portal controls are role-gated and partner views remain read-only", async () => {
@@ -41,6 +45,7 @@ test("branch portal controls are role-gated and partner views remain read-only",
   assert.ok(html.includes('id="branchCreateForm"'));
   assert.ok(html.includes('id="branchAgreementForm"'));
   assert.ok(html.includes('id="branchShareRuleForm"'));
+  assert.ok(html.includes('id="branchMemberList"'));
   assert.ok(js.includes("const isBranchAdmin = () =>"));
   assert.ok(js.includes("const isBranchReader = () =>"));
   assert.ok(js.includes('branchCandidates.filter(item => item.role === "BRANCH_PARTNER")'));
@@ -54,4 +59,5 @@ test("branch invitation and project selectors are wired into the portal", async 
   assert.ok(html.includes('id="projectBranchId"'));
   assert.ok(js.includes('branchId: form.get("branchId") || undefined'));
   assert.ok(js.includes('const partnerReadOnly = currentUser?.role === "BRANCH_PARTNER"'));
+  assert.ok(js.includes('"/members/" + encodeURIComponent(item.user.id)'));
 });

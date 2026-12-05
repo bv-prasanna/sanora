@@ -1526,7 +1526,7 @@
       await loadProjects();
       await loadProperties();
       if (currentUser?.role !== "CUSTOMER" && currentUser?.role !== "FRONT_DESK") await loadOperationsSummary();
-      const leadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SALES"].includes(currentUser?.role);
+      const leadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SALES"].includes(currentUser?.role);
       $("#leadInbox").hidden = !leadRole;
       if (leadRole) await loadLeads();
       const receptionRole = ["FRONT_DESK", "SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);

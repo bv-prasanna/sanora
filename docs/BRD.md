@@ -1,6 +1,6 @@
 # SANORA SPACES — Business Requirements Document (BRD)
 
-**Version:** 1.4  
+**Version:** 1.6  
 **Status:** Requirements baseline for product discovery and implementation  
 **Company:** Sanora Spaces  
 **Tagline:** Smart Spaces, Better Life.

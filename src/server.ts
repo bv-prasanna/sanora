@@ -116,7 +116,7 @@ const projectAccess = async (user: AuthUser, projectId: string, requiredAccess: 
       select: { id: true }
     });
     if (!membership) return false;
-    if (user.role === UserRole.BRANCH_MANAGER) return requiredAccess !== "MANAGE";
+    if (user.role === UserRole.BRANCH_MANAGER) return true;
     if (requiredAccess !== "VIEW") return false;
     const agreement = await prisma.branchPartnerAgreement.findFirst({
       where: {
@@ -987,6 +987,7 @@ app.post("/api/projects", authenticate, allow(...customerAdminRoles), asyncRoute
     if (!branchId && assignedBranches.length === 1) branchId = assignedBranches[0];
     if (!branchId || !assignedBranches.includes(branchId)) return res.status(403).json({ error: { code: "BRANCH_SCOPE_REQUIRED", message: "Select a branch assigned to your account." } });
   } else if (branchId) {
+    if (!branchAdminRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ASSIGNMENT_RESTRICTED", message: "Only corporate branch administrators can assign a project to a branch." } });
     const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE }, select: { id: true } });
     if (!branchRecord) return res.status(400).json({ error: { code: "ACTIVE_BRANCH_REQUIRED", message: "Select an active branch." } });
   }
@@ -1888,7 +1889,8 @@ app.patch("/api/leads/:id", authenticate, allow(...leadRoles), asyncRoute(async 
   const id = routeParam(req, "id");
   const current = await prisma.lead.findUnique({ where: { id } });
   if (!current) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
-  if (req.user!.role === UserRole.BRANCH_MANAGER || req.user!.role === UserRole.BRANCH_PARTNER) {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "LEAD_READ_ONLY", message: "Branch partners have read-only access to branch enquiries." } });
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
     const branchIds = await userBranchIds(req.user!);
     if (!current.branchId || !branchIds.includes(current.branchId)) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
   } else if (!leadGlobalRoles.includes(req.user!.role) && current.assignedToId && current.assignedToId !== req.user!.id) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });

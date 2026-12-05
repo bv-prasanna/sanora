@@ -197,6 +197,18 @@ app.get("/api/branches/:id", authenticate, asyncRoute(async (req, res) => {
   return res.json({ branch: branchRecord });
 }));
 
+app.get("/api/branches/:id/members", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branch members." } });
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const memberships = await prisma.branchMembership.findMany({
+    where: { branchId, ...(req.user!.role === UserRole.BRANCH_PARTNER ? { userId: req.user!.id } : {}) },
+    orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+    include: { user: { select: { id: true, name: true, email: true, role: true, active: true } } }
+  });
+  return res.json({ memberships });
+}));
+
 app.get("/api/branches/:id/partner-agreements", authenticate, asyncRoute(async (req, res) => {
   if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view partner agreements." } });
   const branchId = routeParam(req, "id");

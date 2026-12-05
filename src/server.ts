@@ -282,6 +282,19 @@ app.post("/api/branches/:id/members", authenticate, allow(...branchAdminRoles), 
   return res.status(201).json({ membership, user: memberUser, message: "Branch member assigned." });
 }));
 
+app.delete("/api/branches/:id/members/:userId", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  const userId = routeParam(req, "userId");
+  const membership = await prisma.branchMembership.findUnique({ where: { branchId_userId: { branchId, userId } } });
+  if (!membership) return res.status(404).json({ error: { code: "BRANCH_MEMBERSHIP_NOT_FOUND", message: "Branch membership was not found." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchMembership.update({ where: { id: membership.id }, data: { status: BranchMembershipStatus.INACTIVE } });
+    await audit(tx, req.user!.id, "BRANCH_MEMBER_REVOKED", "BranchMembership", saved.id, { branchId, userId });
+    return saved;
+  });
+  return res.json({ membership: updated, message: "Branch membership revoked. Branch-scoped access is no longer available." });
+}));
+
 app.post("/api/branches/:id/partner-agreements", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
   const branchId = routeParam(req, "id");
   const body = z.object({
@@ -337,6 +350,36 @@ app.post("/api/branch-partner-agreements/:id/approve", authenticate, allow(UserR
   return res.json({ agreement: updated, message: "Branch partner agreement approved." });
 }));
 
+app.post("/api/branch-partner-agreements/:id/suspend", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const agreement = await prisma.branchPartnerAgreement.findUnique({ where: { id } });
+  if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
+  if (agreement.status !== BranchPartnerAgreementStatus.ACTIVE) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_ACTIVE", message: "Only active agreements can be suspended." } });
+  if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot suspend their own agreement." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.SUSPENDED, reviewedById: req.user!.id, reviewedAt: new Date(), notes: [agreement.notes, "Suspended: " + body.reason].filter(Boolean).join("\\n") } });
+    await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_SUSPENDED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId, reason: body.reason });
+    return saved;
+  });
+  return res.json({ agreement: updated, message: "Partner agreement suspended. Branch partner access has been revoked." });
+}));
+
+app.post("/api/branch-partner-agreements/:id/terminate", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const agreement = await prisma.branchPartnerAgreement.findUnique({ where: { id } });
+  if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
+  if (![BranchPartnerAgreementStatus.ACTIVE, BranchPartnerAgreementStatus.SUSPENDED].includes(agreement.status)) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_TERMINABLE", message: "Only active or suspended agreements can be terminated." } });
+  if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot terminate their own agreement." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.TERMINATED, reviewedById: req.user!.id, reviewedAt: new Date(), notes: [agreement.notes, "Terminated: " + body.reason].filter(Boolean).join("\\n") } });
+    await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_TERMINATED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId, reason: body.reason });
+    return saved;
+  });
+  return res.json({ agreement: updated, message: "Partner agreement terminated. Branch partner access has been revoked." });
+}));
+
 app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
   const branchId = routeParam(req, "id");
   const body = z.object({
@@ -378,6 +421,21 @@ app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUP
     return saved;
   });
   return res.json({ rule: updated, message: "Branch share rule approved." });
+}));
+
+app.post("/api/branch-share-rules/:id/retire", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const rule = await prisma.branchShareRule.findUnique({ where: { id } });
+  if (!rule) return res.status(404).json({ error: { code: "BRANCH_SHARE_RULE_NOT_FOUND", message: "Branch share rule was not found." } });
+  if (rule.status !== BranchShareRuleStatus.APPROVED) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_NOT_ACTIVE", message: "Only approved share rules can be retired." } });
+  if (!isMakerCheckerValid(rule.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The share rule creator cannot retire their own rule." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.RETIRED, approvedById: req.user!.id, approvedAt: new Date(), notes: [rule.notes, "Retired: " + body.reason].filter(Boolean).join("\\n") } });
+    await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_RETIRED", "BranchShareRule", id, { branchId: rule.branchId, businessType: rule.businessType, reason: body.reason });
+    return saved;
+  });
+  return res.json({ rule: updated, message: "Branch share rule retired." });
 }));
 
 app.post("/api/projects/:id/branch-attribution", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {

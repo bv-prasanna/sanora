@@ -1298,10 +1298,25 @@
         detail.textContent = [record.agreementReference, "Weight " + (record.participationWeightBps / 100).toFixed(2) + "%", record.participationRole, "Starts " + date(record.startDate), record.endDate ? "Ends " + date(record.endDate) : "No end date"].filter(Boolean).join(" · ");
       } else {
         heading.textContent = titleCase(record.businessType) + " · v" + record.version + " · " + (Number(record.rateBasisPoints) / 100).toFixed(2) + "%";
-        detail.textContent = [titleCase(record.allocationMethod), "From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
+        detail.textContent = [titleCase(record.calculationBase), titleCase(record.allocationMethod), record.previewedAt ? (record.previewSnapshot?.allocationValid ? "Preview ready" : "Preview needs correction") : "Preview required", "From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
       }
       card.append(heading, status, detail);
-      if (isBranchAdmin() && record.status === "DRAFT" && record.createdBy?.id !== currentUser?.id) {
+      if (isBranchAdmin() && kind === "rule" && record.status === "DRAFT") {
+        const previewButton = window.document.createElement("button"); previewButton.type = "button"; previewButton.className = "secondary-action"; previewButton.textContent = record.previewedAt ? "Refresh preview" : "Generate preview";
+        previewButton.addEventListener("click", async () => {
+          previewButton.disabled = true;
+          try {
+            const result = await api("/branch-share-rules/" + encodeURIComponent(record.id) + "/preview", { method: "POST", body: JSON.stringify({ baseAmount: 100000 }) });
+            message("#branchMessage", "Worked preview: eligible base ₹" + result.preview.eligibleBase + " · total share ₹" + result.preview.totalShare + (result.preview.allocationValid ? "" : " · partner weights need correction"), result.preview.allocationValid ? "info" : "error");
+            await loadBranchDetail();
+          } catch (error) { message("#branchMessage", error.message, "error"); previewButton.disabled = false; }
+        });
+        card.append(previewButton);
+      }
+      const canApprove = kind === "agreement"
+        ? record.status === "DRAFT"
+        : record.status === "DRAFT" && record.previewedAt && record.previewSnapshot?.allocationValid;
+      if (isBranchAdmin() && canApprove && record.createdBy?.id !== currentUser?.id) {
         const approve = window.document.createElement("button"); approve.type = "button"; approve.className = "secondary-action"; approve.textContent = kind === "agreement" ? "Approve agreement" : "Approve share rule";
         approve.addEventListener("click", async () => {
           approve.disabled = true;
@@ -1725,13 +1740,29 @@
     event.preventDefault(); if (!activeBranchId) return message("#branchShareRuleMessage", "Select a branch first.", "error");
     const button = event.currentTarget.querySelector('button[type="submit"]'); button.disabled = true;
     try {
+      const formElement = event.currentTarget;
       const from = $("#branchShareEffectiveFrom").value, to = $("#branchShareEffectiveTo").value;
       const result = await api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules", { method: "POST", body: JSON.stringify({
         businessType: $("#branchShareBusinessType").value, rateBasisPoints: Number($("#branchShareRateBps").value),
-        allocationMethod: $("#branchShareAllocation").value, effectiveFrom: new Date(from + "T00:00:00.000Z").toISOString(), effectiveTo: to ? new Date(to + "T00:00:00.000Z").toISOString() : undefined,
+        calculationBase: $("#branchShareCalculationBase").value, allocationMethod: $("#branchShareAllocation").value,
+        capAmount: $("#branchShareCap").value ? Number($("#branchShareCap").value) : undefined,
+        floorAmount: $("#branchShareFloor").value ? Number($("#branchShareFloor").value) : undefined,
+        roundingScale: Number($("#branchShareRounding").value),
+        excludeTaxes: $("#branchShareExcludeTaxes").checked, excludeDiscounts: $("#branchShareExcludeDiscounts").checked,
+        excludeRefunds: $("#branchShareExcludeRefunds").checked, excludePassThroughExpenses: $("#branchShareExcludePassThrough").checked,
+        excludeMaterialLabourCosts: $("#branchShareExcludeMaterialLabour").checked, excludeFinanceCharges: $("#branchShareExcludeFinance").checked,
+        excludeReferralRewards: $("#branchShareExcludeReferral").checked,
+        eligibleMilestones: $("#branchShareMilestones").value.split(",").map(value => value.trim()).filter(Boolean),
+        effectiveFrom: new Date(from + "T00:00:00.000Z").toISOString(), effectiveTo: to ? new Date(to + "T00:00:00.000Z").toISOString() : undefined,
         notes: $("#branchShareNotes").value || undefined
       }) });
-      event.currentTarget.reset(); message("#branchShareRuleMessage", result.message, "info"); await loadBranchDetail();
+      try {
+        const preview = await api("/branch-share-rules/" + encodeURIComponent(result.rule.id) + "/preview", { method: "POST", body: JSON.stringify({ baseAmount: Number($("#branchShareSampleBase").value) }) });
+        message("#branchShareRuleMessage", result.message + " Sample eligible base ₹" + preview.preview.eligibleBase + "; estimated share ₹" + preview.preview.totalShare + (preview.preview.allocationValid ? "." : ". Correct partner weights before approval."), preview.preview.allocationValid ? "info" : "error");
+      } catch (previewError) {
+        message("#branchShareRuleMessage", result.message + " Preview is pending: " + previewError.message, "error");
+      }
+      formElement.reset(); await loadBranchDetail();
     } catch (error) { message("#branchShareRuleMessage", error.message, "error"); }
     finally { button.disabled = false; }
   });

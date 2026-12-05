@@ -216,6 +216,13 @@ app.post("/api/auth/logout", authenticate, asyncRoute(async (req, res) => {
   });
   return res.status(204).end();
 }));
+app.post("/api/auth/logout-all", authenticate, asyncRoute(async (req, res) => {
+  await prisma.authSession.updateMany({
+    where: { userId: req.user!.id, revokedAt: null },
+    data: { revokedAt: new Date() }
+  });
+  return res.status(204).end();
+}));
 app.get("/api/auth/me", authenticate, asyncRoute(async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, name: true, email: true, role: true, active: true } });
   if (!user?.active) return res.status(401).json({ error: { code: "ACCOUNT_DISABLED", message: "This account is not active." } });

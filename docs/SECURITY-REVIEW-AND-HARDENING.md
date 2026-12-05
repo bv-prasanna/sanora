@@ -7,7 +7,7 @@
 ## 1. Executive assessment
 The repository contains meaningful baseline controls: Helmet headers, configured CORS, bounded JSON bodies, global rate limiting, JWT verification, bcrypt password hashing dependency, database-backed active-account/current-role refresh on authenticated requests, role/project authorization helpers, Zod validation, no-store API responses, audit metadata redaction, idempotency constraints, maker-checker workflows, private S3-compatible presigned document flows and route-authentication contract tests.
 
-These controls reduce risk but do not establish production security. The current source uses Authorization bearer tokens. Existing document-storage guidance recommends same-origin HttpOnly, Secure, SameSite cookies for hardened production sessions. Test evidence does not cover every route handler, real browser behaviour, production object-store policy/scanning or live provider behaviour.
+These controls reduce risk but do not establish production security. The customer portal stores its bearer token in sessionStorage and sends it in the Authorization header. sessionStorage is cleared with the tab/session but remains JavaScript-readable and therefore exposed to successful XSS. Existing document-storage guidance recommends same-origin HttpOnly, Secure, SameSite cookies for hardened production sessions. Test evidence does not cover every route handler, real browser behaviour, production object-store policy/scanning or live provider behaviour.
 
 **Release decision:** Do not declare the platform production-secure or enable broad rollout until P0/P1 items are evidenced closed.
 
@@ -18,18 +18,18 @@ These controls reduce risk but do not establish production security. The current
 | Security headers | Helmet middleware; x-powered-by disabled | Baseline present; review CSP/HSTS for deployed origins |
 | CORS | Configured from CORS_ORIGIN with credentials | Validate exact production allowlist; reject wildcard/misconfiguration |
 | Body limit | JSON parser limited to 1 MiB | Baseline present; define route-specific limits |
-| Rate limiting | Global 120 requests/minute | Add stricter login, invitation, enquiry, upload and finance limits; verify proxy/IP behaviour |
-| Authentication | JWT verification and database lookup of active user/current role | Baseline present; expiry, revocation, refresh and browser storage require review |
-| Secret configuration | Startup rejects missing/short JWT secret (minimum 32 characters) | Add secret-store, rotation and deployment checks |
+| Rate limiting | Global 120 requests/minute plus dedicated login and public-enquiry limiters | Add dedicated invitation, upload and finance limits; verify proxy/IP behaviour |
+| Authentication | HS256-only JWT verification with issuer/audience/subject checks; DB lookup of active user/current role; default token lifetime 8h | Revocation/rotation and secure browser storage remain open |
+| Secret configuration | Startup rejects missing/short/placeholder JWT secret; production requires explicit TRUST_PROXY_HOPS and CORS_ORIGIN | Add secret-store, rotation and deployment checks |
 | Authorization | Role middleware and project membership/access helper | Partial; prove every resource route and role/action/project combination |
 | Input validation | Zod schemas used | Audit every body, query, path ID, length and numeric boundary |
 | Data isolation | Project/customer membership checks | Expand indirect identifier, export, document and branch boundary tests |
 | Audit | AuditLog model and metadata redaction helper | Prove all security/financial changes are atomically audited |
 | Financial integrity | Idempotency, maker-checker and selected concurrency tests | Expand to all posting, reversal, receipt and approval paths |
-| Document access | Private storage, short-lived signed URLs, metadata verification and visibility gate | Add malware scan, file signature, bucket policy, retention and restore |
+| Document access | Private storage, short-lived signed URLs, metadata verification, file-signature validation and fail-closed ClamAV streaming scan | Deploy/monitor scanner; verify bucket policy, retention and restore |
 | Route contract | Static test enforces auth on non-public routes and middleware order | Does not prove runtime authorization |
 | Error handling | Central error middleware and stable error contracts | Verify no stack/SQL/token/provider secret leakage |
-| Supply chain | Package manifest and CI available | Dependency, secret, licence and static analysis gates need evidence |
+| Supply chain | CodeQL workflow configuration exists; package manifest and CI available | Verify successful scan evidence, Dependabot, secret scanning, licence policy and branch protection |
 | Recovery | Requirement documented | No verified restore drill in reviewed evidence |
 | Browser security | Portal/PWA contracts exist | Real-browser XSS, CSRF, cookie and private-cache tests remain |
 
@@ -105,3 +105,18 @@ These controls reduce risk but do not establish production security. The current
 - [ ] Legal/accounting sign-off for schemes and customer funds recorded.
 
 This register records findings and required work. It does not claim remediation is implemented merely because it is specified here.
+
+
+## 7. Additional implementation evidence verified on 2026-12-05
+
+- JWTs are signed with HS256 and verified with an explicit algorithm allowlist, issuer, audience and non-empty subject. Default lifetime is eight hours; configurable JWT_EXPIRES_IN must be reviewed for production.
+- Production startup fails when TRUST_PROXY_HOPS or CORS_ORIGIN is not explicitly configured. Proxy hop count must match the actual trusted ingress chain.
+- Login and public enquiry routes have dedicated rate limiters; global API limiting is also present.
+- Correlation IDs are accepted only when they match a bounded safe-character pattern; otherwise the server generates a UUID.
+- Document upload signature checks cover PDF, JPEG, PNG, WebP, DOC, DOCX and XLSX signatures. The upload stream is scanned by ClamAV; missing scanner, timeout, invalid response or scanner connection failure blocks the upload. Scanner deployment, network isolation, monitoring and signature database updates remain operational responsibilities.
+- CodeQL workflow exists for the main branch and pull requests. Workflow configuration alone is not proof of a clean scan or enforced branch protection.
+- Browser bearer token remains in sessionStorage. It is not HttpOnly and cannot be revoked server-side by the current stateless JWT flow; implement server-side session/revocation before production rollout.
+
+## 8. Clarification of severity and scope
+
+SEC-001 to SEC-109 remain tracked requirements, not claims that all controls are absent. Existing baseline controls above should be retained and regression-tested. Close each item only with implementation commit, automated test, deployment evidence where applicable, and reviewer sign-off.

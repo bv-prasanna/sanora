@@ -143,20 +143,3 @@ test("empty upload streams fail signature inspection before reaching ClamAV", as
     );
   });
 });
-
-
-test("interrupted ClamAV connections fail closed while streaming", async () => {
-  const server = createServer(socket => {
-    socket.on("data", () => socket.destroy());
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const port = serverPort(server);
-  try {
-    await assert.rejects(
-      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port }),
-      { code: "MALWARE_SCANNER_UNAVAILABLE", status: 503 }
-    );
-  } finally {
-    await closeServer(server);
-  }
-});

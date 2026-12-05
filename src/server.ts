@@ -495,6 +495,7 @@ app.post("/api/branch-share-rules/:id/preview", authenticate, allow(...branchAdm
   const partners = await prisma.branchPartnerAgreement.findMany({
     where: {
       branchId: rule.branchId, status: BranchPartnerAgreementStatus.ACTIVE,
+      partner: { is: { active: true, role: UserRole.BRANCH_PARTNER } },
       startDate: { lte: rule.effectiveFrom },
       OR: [{ endDate: null }, { endDate: { gt: rule.effectiveFrom } }]
     },
@@ -578,6 +579,7 @@ app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUP
       const activePartners = await tx.branchPartnerAgreement.findMany({
         where: {
           branchId: current.branchId, status: BranchPartnerAgreementStatus.ACTIVE,
+          partner: { is: { active: true, role: UserRole.BRANCH_PARTNER } },
           startDate: { lte: current.effectiveFrom },
           OR: [{ endDate: null }, { endDate: { gt: current.effectiveFrom } }]
         },

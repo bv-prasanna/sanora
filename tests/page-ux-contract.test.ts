@@ -15,6 +15,7 @@ test("every portal form has an explicitly mapped live feedback region", async ()
     branchMemberForm: "branchMemberMessage",
     branchAgreementForm: "branchAgreementMessage",
     branchShareRuleForm: "branchShareRuleMessage",
+    branchAttributionForm: "branchAttributionMessage",
     receptionForm: "receptionMessage",
     customerInviteForm: "customerInviteMessage",
     projectCreateForm: "projectCreateMessage",

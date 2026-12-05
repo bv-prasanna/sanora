@@ -1690,7 +1690,8 @@
         locality: form.get("locality") || undefined, address: form.get("address") || undefined,
         contactName: form.get("contactName") || undefined, contactPhone: form.get("contactPhone") || undefined,
         contactEmail: form.get("contactEmail") || undefined,
-        serviceTerritories: String(form.get("serviceTerritories") || "").split(",").map(value => value.trim()).filter(Boolean)
+        serviceTerritories: String(form.get("serviceTerritories") || "").split(",").map(value => value.trim()).filter(Boolean),
+        endDate: $("#branchEndDate").value ? new Date($("#branchEndDate").value + "T00:00:00.000Z").toISOString() : undefined
       }) });
       formElement.reset(); message("#branchCreateMessage", result.message, "info"); await loadBranches(result.branch.id);
     } catch (error) { message("#branchCreateMessage", error.message, "error"); }

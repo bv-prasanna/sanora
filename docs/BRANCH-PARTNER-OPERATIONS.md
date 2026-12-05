@@ -39,7 +39,9 @@
 | Retire share rule | POST /api/branch-share-rules/:id/retire | Super Admin or Director; creator cannot self-retire |
 | Attribute project or lead | POST /api/projects/:id/branch-attribution, POST /api/leads/:id/branch-attribution | Corporate branch administrators |
 | Read branch agreements/rules | GET /api/branches/:id/partner-agreements, GET /api/branches/:id/share-rules | Scoped branch/corporate roles |
+| List unallocated attribution candidates | GET /api/branch-attribution-candidates | Corporate branch administrators |
 | Read branch attribution register | GET /api/branches/:id/attributions | Corporate branch administrators or assigned Branch Manager; partners denied |
+| Assign project or lead | POST /api/projects/:id/branch-attribution, POST /api/leads/:id/branch-attribution | Corporate branch administrators; only unassigned records; audited and immutable once attributed |
 
 ## Security and financial controls
 - Every endpoint is authenticated; corporate mutation routes use explicit role allowlists.
@@ -61,7 +63,7 @@
 2. Separate property and construction referral programmes, eligibility, clawbacks and settlement.
 3. Branch share payout, monthly reconciliation, period lock and settlement evidence.
 4. Controlled reassignment with dual approval and attribution history.
-5. Branch-specific dashboards and export reports, lead attribution creation UI and complete operational reporting. A read-only project/lead attribution register is available to corporate branch administrators and the assigned Branch Manager.
+5. Branch-specific dashboards and export reports, attribution reassignment/split-credit workflows and complete operational reporting. The portal now provides controlled project/lead assignment from an unallocated-candidate list and a read-only attribution register.
 6. True concurrent race tests for serializable approvals, exhaustive role matrix and browser E2E.
 7. Legal/accounting review of each partner agreement and share basis before any payout.
 

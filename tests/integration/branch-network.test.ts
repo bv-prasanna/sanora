@@ -110,12 +110,20 @@ test("branch assignments isolate projects and partner access requires approved a
     });
     assert.equal(overlappingRuleResponse.status, 201);
     const overlappingRule = (await overlappingRuleResponse.json() as { rule: { id: string } }).rule;
+    assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/preview", adminToken, { baseAmount: 100000 })).status, 200);
     assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/approve", directorToken, {})).status, 409);
+    const otherAgreementResponse = await request("/api/branches/" + otherBranch.id + "/partner-agreements", adminToken, {
+      userId: partner!.id, startDate: new Date(Date.now() - 60_000).toISOString(), participationWeightBps: 5000
+    });
+    assert.equal(otherAgreementResponse.status, 201);
+    const otherAgreement = (await otherAgreementResponse.json() as { agreement: { id: string } }).agreement;
+    assert.equal((await request("/api/branch-partner-agreements/" + otherAgreement.id + "/approve", directorToken, {})).status, 200);
     const invalidWeightRuleResponse = await request("/api/branches/" + otherBranch.id + "/share-rules", adminToken, {
       businessType: "PROPERTY", rateBasisPoints: 500, allocationMethod: "FIXED_WEIGHTS", effectiveFrom: new Date(Date.now() - 60_000).toISOString()
     });
     assert.equal(invalidWeightRuleResponse.status, 201);
     const invalidWeightRule = (await invalidWeightRuleResponse.json() as { rule: { id: string } }).rule;
+    assert.equal((await request("/api/branch-share-rules/" + invalidWeightRule.id + "/preview", adminToken, { baseAmount: 100000 })).status, 200);
     assert.equal((await request("/api/branch-share-rules/" + invalidWeightRule.id + "/approve", directorToken, {})).status, 409);
 
     const propertyRuleAResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
@@ -129,6 +137,8 @@ test("branch assignments isolate projects and partner access requires approved a
     const propertyRuleA = (await propertyRuleAResponse.json() as { rule: { id: string; version: number } }).rule;
     const propertyRuleB = (await propertyRuleBResponse.json() as { rule: { id: string; version: number } }).rule;
     assert.deepEqual([propertyRuleA.version, propertyRuleB.version], [1, 2]);
+    assert.equal((await request("/api/branch-share-rules/" + propertyRuleA.id + "/preview", adminToken, { baseAmount: 200000 })).status, 200);
+    assert.equal((await request("/api/branch-share-rules/" + propertyRuleB.id + "/preview", adminToken, { baseAmount: 200000 })).status, 200);
     const concurrentApprovals = await Promise.all([
       request("/api/branch-share-rules/" + propertyRuleA.id + "/approve", directorToken, {}),
       request("/api/branch-share-rules/" + propertyRuleB.id + "/approve", directorToken, {})

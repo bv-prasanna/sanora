@@ -66,6 +66,9 @@ test("branch portal controls are role-gated and partner views remain read-only",
   assert.ok(js.includes("const isBranchAdmin = () =>"));
   assert.ok(js.includes("const isBranchReader = () =>"));
   assert.ok(js.includes('const leadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SALES"]'));
+  assert.ok(js.includes('partnerReadOnly ? Promise.resolve({ summary: {}, entries: [], note: "Financial records are not included in the branch partner workspace." })'));
+  assert.ok(js.includes('$("#operationsOverview").hidden = currentUser?.role === "CUSTOMER" || partnerReadOnly;'));
+  assert.ok(js.includes('if (currentUser?.role !== "BRANCH_PARTNER") renderTopUps(project.id)'));
   assert.ok(js.includes('branchCandidates.filter(item => item.role === "BRANCH_PARTNER")'));
   assert.ok(js.includes('const customerAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SALES"]'));
 });

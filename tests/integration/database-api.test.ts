@@ -1083,6 +1083,26 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(revokedSessionReplay.status, 401);
     assert.equal((await revokedSessionReplay.json() as { error: { code: string } }).error.code, "SESSION_REVOKED");
 
+    const secondStaffLogin = await request("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email: staffEmail, password })
+    });
+    assert.equal(secondStaffLogin.status, 200);
+    const secondStaffSession = await secondStaffLogin.json() as { token: string };
+    const secondStaffPayload = JSON.parse(Buffer.from(secondStaffSession.token.split(".")[1], "base64url").toString("utf8")) as { jti: string };
+    const logoutAllResponse = await request("/api/auth/logout-all", {
+      method: "POST", headers: { Authorization: "Bearer " + secondStaffSession.token }
+    });
+    assert.equal(logoutAllResponse.status, 204);
+    const allStaffSessions = await prisma.authSession.findMany({ where: { userId: staffId } });
+    assert.ok(allStaffSessions.length >= 2);
+    assert.ok(allStaffSessions.every(session => session.revokedAt !== null));
+    const secondSessionReplay = await request("/api/auth/me", {
+      headers: { Authorization: "Bearer " + secondStaffSession.token }
+    });
+    assert.equal(secondSessionReplay.status, 401);
+    assert.equal((await secondSessionReplay.json() as { error: { code: string } }).error.code, "SESSION_REVOKED");
+    assert.ok(secondStaffPayload.jti);
+
     const auditCount = await prisma.auditLog.count({
       where: { actorId: { in: [staffId, customerId] }, entityType: "ScopeChangeRequest" }
     });

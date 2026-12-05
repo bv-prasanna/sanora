@@ -146,7 +146,7 @@ app.get("/health", (_req, res) => res.json({ status: "ok", service: "sanora-api"
 const enquiryLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false,
   handler: (_req, res) => res.status(429).json({ error: { code: "RATE_LIMITED", message: "Too many enquiries. Please try again later." } })
 });
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false,
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, skipSuccessfulRequests: true, standardHeaders: "draft-8", legacyHeaders: false,
   handler: (_req, res) => res.status(429).json({ error: { code: "LOGIN_RATE_LIMITED", message: "Too many sign-in attempts. Please wait before trying again." } })
 });
 app.post("/api/public/enquiries", enquiryLimiter, asyncRoute(async (req, res) => {

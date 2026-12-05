@@ -2,7 +2,7 @@
 
 **Source baseline:** `docs/BRD.md` v1.6 plus the construction funding clarification and linked product specifications.  
 **Purpose:** make progress measurable across backend, frontend, mobile, integrations, quality and operational readiness.  
-**Status date:** 2026-12-05.
+**Status date:** 2026-12-06.
 
 This is a delivery-control document, not a declaration of production readiness. A feature is not considered complete merely because a schema, endpoint or static page exists. Completion requires its user workflow, authorization, validation, error/status feedback, persistence, auditability and relevant tests to work together.
 
@@ -22,8 +22,8 @@ This is a delivery-control document, not a declaration of production readiness. 
 | Property inventory and catalogue | Partially implemented | `PropertyOffering`/`PropertyUnit` models, role-gated inventory APIs, draft/review/approval/publication, unit availability transitions, responsive portal forms/cards and PostgreSQL integration tests | Media/documents, maps, bulk import/search/pagination, property enquiries, unit reservation/booking and lead-to-sale lifecycle |
 | Configurable property schemes | Partially implemented | `PropertyScheme`/`PropertySchemeLine` models, fixed/flexible plan validation, recurring and lump-sum schedules, exact fixed-price reconciliation, maker-checker review, publication and customer read-only plan view | Customer enrolment, unit allocation, generated due calendars, receipts, payment collection/reconciliation, outstanding balances, cancellation/refund and legal approval gates |
 | Property and construction referral programmes | Not implemented | BRD requirements only | Independent attribution, configurable reward rules, eligibility, clawbacks, approval, ledger and settlement |
-| Branch and branch-partner network | Not implemented | Role enums and BRD only; role enum alone is not a branch module | Branch/territory records, partner agreements, effective dates, attribution and cross-branch access controls |
-| Branch profit-share ledger | Not implemented | BRD requirements only | Versioned share rules, transaction attribution, maker-checker, monthly accrual, reconciliation and settlement |
+| Branch and branch-partner network | Partially implemented | Branch/BranchMembership/BranchPartnerAgreement models, branch administration portal, branch-scoped customer invitations and staff directory, effective-dated maker-checker partner approvals, agreement suspension/termination, membership revocation, share-rule retirement, lead/project attribution and branch-scoped project/customer/lead access | Branch dashboards/exports, controlled reassignment/split credit, complete staff permissions, broader concurrent race tests, browser E2E and legal review |
+| Branch profit-share ledger | Partially implemented foundation | Versioned PROPERTY/CONSTRUCTION/PROPERTY_SCHEME/OTHER percentage share rules, explicit bases/exclusions/caps/floors/rounding/milestones, equal/fixed partner allocation, worked preview snapshots, effective dates and independent approval | Per-area/fixed/tiered/custom calculation engines, accrual generation from approved financial events, payout ledger, monthly reconciliation, settlement and legal/accounting approval |
 | Monthly financial close | Not implemented | BRD requirements only | Period lock, bank/payment reconciliation, exceptions, adjustments, approval and close/reopen audit trail |
 | Customer/project onboarding | Partially implemented | Customer invitations, role-based project access, project/customer API flows | Full lead-to-customer-to-project conversion, consent/document completeness and end-to-end onboarding tests |
 | Construction lifecycle and planning | Partially implemented | Projects, estimates, milestones, tasks, dependencies, weighted progress, schedules and scope-change register | Full lifecycle transition matrix, change-to-estimate/plan linkage, project handover and completion controls |
@@ -40,7 +40,7 @@ This is a delivery-control document, not a declaration of production readiness. 
 | Reports and operational dashboards | Partially implemented | Staff operations overview and project/customer statements | Finance close, branch, referral, property inventory, procurement and audit reports |
 | Security and non-functional quality | Partially implemented | Helmet, CORS allowlist, rate limiting (including login), Zod validation, JWT HS256/subject/issuer/audience validation, current-account/role refresh, correlation IDs, route contracts, idempotency and audit logging | Fail-closed malware scanning, MFA/password reset and session management, exhaustive role matrix, SAST/dependency/secret scanning gates, production secret/proxy/CSP review, monitoring, threat model, penetration test, load test and backup/restore drill |
 | UI/UX status and accessibility | Partially implemented | Live status regions, form feedback contracts, mobile navigation state, PWA install feedback | Real-browser keyboard/screen-reader checks, visual regression, responsive breakpoints and complete empty/loading/error/success-state audit |
-| Automated quality and coverage | Partially implemented | 66 full-suite tests, PostgreSQL-backed API integration and configured coverage gate: 100.00% lines, 98.23% branches, 99.53% functions for the documented coverage scope | Extend integration coverage across all workflows; separately instrument route/frontend code; add browser/device E2E and publish coverage scope/trend |
+| Automated quality and coverage | Partially implemented | 90 full-suite tests (87 in the configured coverage run), PostgreSQL-backed API integration and configured coverage gate: 100.00% lines, 98.09% branches, 99.32% functions for the documented coverage scope | Extend integration coverage across all workflows; separately instrument route/frontend code; add browser/device E2E and publish coverage scope/trend |
 
 ## Quality gates
 
@@ -55,7 +55,7 @@ A requirement is eligible to be marked complete only when applicable checks pass
 
 ## Coverage interpretation
 
-The latest successful CI run executes 66 full-suite tests (64 in the configured coverage run) and reports 100.00% line, 98.23% branch and 99.53% function coverage. The configured `npm run test:coverage` gate enforces 98% line, branch and function coverage for the compiled domain/shared modules included by the coverage harness. It is **not** a whole-application percentage: Express route handlers, browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are not all included in that denominator. PostgreSQL-backed integration tests add workflow evidence but do not change the scope of the configured coverage report.
+The latest successful CI run on branch head `a666417574e088462f6ff0e9768252dc0f34932d` executes 90 full-suite tests (87 in the configured coverage run) and reports 100.00% line, 98.09% branch and 99.32% function coverage. The configured `npm run test:coverage` gate enforces 98% line, branch and function coverage for the compiled domain/shared modules included by the coverage harness. It is **not** a whole-application percentage: Express route handlers, browser runtime JavaScript, visual UI, native mobile code and external provider behaviour are not all included in that denominator. PostgreSQL-backed integration tests add workflow evidence but do not change the scope of the configured coverage report.
 
 Do not publish a single overall completion percentage until each BRD acceptance criterion is decomposed into an atomic, testable item and the denominator is agreed. Report separate backend, frontend, mobile, integration, operational and quality completion rates from that inventory. Do not count a partially implemented module as complete.
 
@@ -74,3 +74,51 @@ Do not publish a single overall completion percentage until each BRD acceptance 
 ## Security delivery update — 2026-12-05
 
 Security implementation and evidence are tracked in [SECURITY-BASELINE.md](./SECURITY-BASELINE.md). This release adds JWT subject/issuer/audience/algorithm validation, correlation IDs, consistent unauthenticated response contracts and dedicated login throttling. These are security improvements, not a production-security certification. Malware scanning/signature validation, MFA/session revocation, exhaustive authorization matrix, automated security scanning gates, operational controls and independent testing remain open.
+
+
+## Branch network implementation update — 2026-12-05
+
+The branch foundation includes branch records, active memberships, effective-dated partner agreements, maker-checker share rules, project/lead attribution, branch-scoped project/customer/lead access and an initial portal workspace for branch setup, membership, partner agreement drafts and share-rule approval. Branch Partners are read-only and require an active effective agreement. No joining deposit is modelled or collected.
+
+Detailed API and workflow boundaries are documented in docs/BRANCH-PARTNER-OPERATIONS.md. Profit-share accrual, referral programmes, payout settlement, controlled reassignment, complete dashboards and legal/accounting sign-off remain incomplete.
+
+
+## Branch operations scope update — 2026-12-05
+
+The initial portal now supports branch creation, branch membership assignment/revocation, customer invitation assignment to a branch, project branch selection, partner agreement draft/approval/suspension/termination and share-rule draft/approval/retirement. Branch Manager project/customer/staff/lead queries are branch scoped; Branch Partner views require an active approved agreement and remain read-only.
+
+
+## Branch partner data-access hardening — 2026-12-06
+
+- Branch Partner project list/detail responses use explicit field allowlists; estimates and commitments are not serialized.
+- Branch Partner access is denied for project ledger, statement/CSV, purchase orders, labour records, top-ups and scope-change records. Project membership and finance-queue routes remain unavailable.
+- Partner-visible work plan, updates, inspections and documents are limited to customer-visible records; document download checks customer visibility and update visibility.
+- Branch Partner role is excluded from staff/customer/lead management routes and from project member management.
+- PostgreSQL integration tests now assert sensitive-route denial, response field minimisation and the allowed read-only project surfaces. These tests are part of the current CI validation and must pass before merge.
+- This is least-privilege hardening for the partner role, not proof that every role/action combination across the entire application has been exhaustively tested. The full authorization matrix, browser E2E and independent security review remain open.
+
+
+## Latest branch-network verification — 2026-12-06
+
+- GitHub Actions Sanora CI: **passed** on branch head `a666417574e088462f6ff0e9768252dc0f34932d`.
+- GitHub Actions CodeQL: **passed** on the same head.
+- TypeScript type-check: passed.
+- Full automated suite: 90 tests passed, 0 failed.
+- Configured coverage suite: 87 tests passed, 0 failed; 100.00% line, 98.09% branch and 99.32% function coverage for the documented harness scope.
+- These figures are not whole-product completion percentages and do not replace browser E2E, provider tests, real-device validation, deployment/UAT or independent security assessment.
+
+
+## Branch attribution workflow update — 2026-12-06
+
+- Added a corporate-only candidate endpoint for unallocated projects and leads (bounded to the latest 200 of each).
+- Added a branch portal workflow to select an unallocated project or enquiry and attribute it to the selected branch with an optional reason.
+- Added a scoped attribution register showing source type, project/lead name, status, attribution date and assigning actor. Branch Managers can read only their own branch; Branch Partners are denied.
+- Attribution remains immutable in the initial workflow. Reassignment and split-credit need a separate dual-approved audit workflow.
+
+
+## Branch attribution and partner portal UX — 2026-12-06
+
+- Corporate administrators can now select from unallocated project/enquiry candidates and assign the record to a branch with an auditable note.
+- The branch workspace displays the branch attribution register; branch managers are restricted to their own active branch and partners cannot access the register.
+- Branch Partner portal navigation and data loading now avoid finance, procurement, labour, estimate, scope-change, lead-inbox and operations-summary surfaces. Their project view is limited to the project overview and customer-visible updates, inspections, work plan and documents.
+- Branch Partner API and browser role behaviour must both remain least-privilege; a server-side 403 is not sufficient if the UI still calls restricted endpoints and fails the entire page load.

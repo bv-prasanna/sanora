@@ -40,10 +40,11 @@
       <a class="nav-link active" href="#overview">Overview</a>
       <a id="propertyNavLink" class="nav-link" href="#propertyInventory">Property inventory</a>
       <a id="propertySchemeNavLink" class="nav-link" href="#propertySchemes">Payment plans</a>
-      <a class="nav-link" href="#account">Project account</a>
-      <a class="nav-link" href="#procurement">Materials & procurement</a>
-      <a class="nav-link" href="#labour">Labour records</a>
-      <a class="nav-link" href="#documents">Documents</a>
+      <a id="branchNavLink" class="nav-link" href="#branchOperations" hidden>Branch operations</a>
+      <a id="accountNavLink" class="nav-link" href="#account">Project account</a>
+      <a id="procurementNavLink" class="nav-link" href="#procurement">Materials & procurement</a>
+      <a id="labourNavLink" class="nav-link" href="#labour">Labour records</a>
+      <a id="documentsNavLink" class="nav-link" href="#documents">Documents</a>
       <div class="nav-user"><span class="avatar" id="userInitials">S</span><div><b id="userName">Customer</b><small id="userEmail"></small></div><button id="logoutButton" type="button">Sign out</button></div>
     </aside>
     <div class="portal-main">
@@ -77,7 +78,89 @@
           <div id="leadList" class="lead-list empty-state">Loading enquiries…</div>
         </div>
 
-        <section id="receptionDesk" class="ops-recent reception-desk" hidden>
+<section id="branchOperations" class="ops-recent branch-operations" hidden>
+          <div class="panel-head"><div><span class="eyebrow">BRANCH NETWORK</span><h3>Branches & partner operations</h3></div><span class="live-label">SCOPED ACCESS</span></div>
+          <p class="panel-note">Manage branch assignments and independently approved partner agreements and share rules. No joining deposit is collected. Share rules are configuration only until accrual and settlement workflows are approved.</p>
+          <div class="branch-toolbar">
+            <div><label for="branchSelect">Select branch</label><select id="branchSelect"><option value="">Loading branches…</option></select></div>
+            <div id="branchSummary" class="branch-summary" aria-live="polite">Select a branch to view its operating details.</div>
+          </div>
+          <div class="branch-member-directory"><h4>Branch members</h4><div id="branchMemberList" class="branch-record-list empty-state">Select a branch.</div></div>
+          <div class="branch-attribution-directory"><div class="panel-head"><div><span class="eyebrow">BRANCH PIPELINE</span><h4>Project & lead attribution</h4></div><span class="live-label">AUDIT TRAIL</span></div><div id="branchAttributionList" class="branch-record-list empty-state">Select a branch.</div>
+            <form id="branchAttributionForm" class="staff-form branch-form" hidden>
+              <h4>Assign an unallocated project or enquiry</h4>
+              <label for="branchAttributionType">Record type</label><select id="branchAttributionType" required><option value="PROJECT">Project</option><option value="LEAD">Website enquiry</option></select>
+              <label for="branchAttributionSource">Unallocated record</label><select id="branchAttributionSource" required><option value="">Load unallocated records…</option></select>
+              <label for="branchAttributionNotes">Reason / notes (optional)</label><textarea id="branchAttributionNotes" maxlength="1000" rows="2"></textarea>
+              <button type="submit">Assign to selected branch</button><p id="branchAttributionMessage" class="form-message" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+          <form id="branchCreateForm" class="staff-form branch-form" hidden>
+            <h4>Create branch</h4>
+            <label for="branchCode">Branch code</label><input id="branchCode" name="code" required maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9-]*">
+            <label for="branchName">Branch name</label><input id="branchName" name="name" required minlength="2" maxlength="120">
+            <label for="branchCity">City</label><input id="branchCity" name="city" required maxlength="100">
+            <label for="branchState">State</label><input id="branchState" name="state" required maxlength="100" value="Karnataka">
+            <label for="branchLocality">Locality (optional)</label><input id="branchLocality" name="locality" maxlength="120">
+            <label for="branchAddress">Address (optional)</label><input id="branchAddress" name="address" maxlength="300">
+            <label for="branchContactName">Branch contact name</label><input id="branchContactName" name="contactName" maxlength="120">
+            <label for="branchContactPhone">Branch contact phone</label><input id="branchContactPhone" name="contactPhone" maxlength="24">
+            <label for="branchContactEmail">Branch contact email</label><input id="branchContactEmail" name="contactEmail" type="email" maxlength="254">
+            <label for="branchTerritories">Service territories (comma-separated)</label><input id="branchTerritories" name="serviceTerritories" maxlength="1000" placeholder="e.g. Rajajinagar, Vijayanagar, Yeshwanthpur">
+            <label for="branchEndDate">Branch end date (optional)</label><input id="branchEndDate" type="date">
+            <button type="submit">Create branch</button><p id="branchCreateMessage" class="form-message" role="status" aria-live="polite"></p>
+          </form>
+          <div class="branch-admin-grid">
+            <form id="branchMemberForm" class="staff-form" hidden>
+              <h4>Assign branch member</h4>
+              <label for="branchMemberUserId">Active staff member</label><select id="branchMemberUserId" required><option value="">Load staff members…</option></select>
+              <button type="submit">Assign member</button><p id="branchMemberMessage" class="form-message" role="status" aria-live="polite"></p>
+            </form>
+            <form id="branchAgreementForm" class="staff-form" hidden>
+              <h4>Draft partner agreement</h4>
+              <label for="branchPartnerUserId">Branch partner</label><select id="branchPartnerUserId" required><option value="">Load partners…</option></select>
+              <label for="branchAgreementStart">Agreement starts</label><input id="branchAgreementStart" type="date" required>
+              <label for="branchAgreementEnd">Agreement ends (optional)</label><input id="branchAgreementEnd" type="date">
+              <label for="branchAgreementWeight">Partner participation weight (basis points)</label><input id="branchAgreementWeight" type="number" min="0" max="10000" step="1" value="10000" required>
+              <label for="branchAgreementRole">Partner participation role (optional)</label><input id="branchAgreementRole" maxlength="60">
+              <label for="branchAgreementReference">Agreement reference</label><input id="branchAgreementReference" maxlength="120">
+              <label for="branchAgreementNotes">Notes</label><textarea id="branchAgreementNotes" rows="2" maxlength="2000"></textarea>
+              <button type="submit">Save draft agreement</button><p id="branchAgreementMessage" class="form-message" role="status" aria-live="polite"></p>
+            </form>
+            <form id="branchShareRuleForm" class="staff-form" hidden>
+              <h4>Draft branch share rule</h4>
+              <label for="branchShareBusinessType">Business type</label><select id="branchShareBusinessType"><option value="CONSTRUCTION">Construction</option><option value="PROPERTY">Property</option><option value="PROPERTY_SCHEME">Property scheme</option></select>
+              <label for="branchShareAllocation">Partner allocation method</label><select id="branchShareAllocation"><option value="EQUAL_SPLIT">Equal split</option><option value="FIXED_WEIGHTS">Fixed partner weights</option></select>
+              <label for="branchShareCalculationBase">Calculation base</label><select id="branchShareCalculationBase"><option value="ELIGIBLE_COLLECTED_AMOUNT">Eligible collected amount</option><option value="CONTRACT_VALUE">Contract value</option><option value="NET_REVENUE">Net revenue</option><option value="GROSS_MARGIN">Gross margin / profit</option></select>
+              <label for="branchShareRateBps">Share rate (basis points)</label><input id="branchShareRateBps" type="number" min="0" max="10000" step="1" required>
+              <label for="branchShareSampleBase">Sample gross base amount for preview (₹)</label><input id="branchShareSampleBase" type="number" min="0" step="0.01" value="100000" required>
+              <label for="branchShareFloor">Minimum share (₹, optional)</label><input id="branchShareFloor" type="number" min="0" step="0.01">
+              <label for="branchShareCap">Maximum share (₹, optional)</label><input id="branchShareCap" type="number" min="0" step="0.01">
+              <label for="branchShareRounding">Rounding precision</label><select id="branchShareRounding"><option value="2">2 decimal places</option><option value="0">Whole rupees</option><option value="1">1 decimal place</option><option value="3">3 decimal places</option><option value="4">4 decimal places</option></select>
+              <label for="branchShareMilestones">Eligible milestones (comma-separated)</label><input id="branchShareMilestones" maxlength="1000" placeholder="e.g. BOOKING, COLLECTION, HANDOVER">
+              <fieldset class="branch-exclusions"><legend>Exclude these from the calculation base</legend>
+                <label><input id="branchShareExcludeTaxes" type="checkbox" checked> Taxes</label>
+                <label><input id="branchShareExcludeDiscounts" type="checkbox" checked> Discounts</label>
+                <label><input id="branchShareExcludeRefunds" type="checkbox" checked> Refunds</label>
+                <label><input id="branchShareExcludePassThrough" type="checkbox" checked> Pass-through expenses</label>
+                <label><input id="branchShareExcludeMaterialLabour" type="checkbox" checked> Material and labour costs</label>
+                <label><input id="branchShareExcludeFinance" type="checkbox" checked> Finance charges</label>
+                <label><input id="branchShareExcludeReferral" type="checkbox" checked> Referral rewards</label>
+              </fieldset>
+              <label for="branchShareEffectiveFrom">Effective from</label><input id="branchShareEffectiveFrom" type="date" required>
+              <label for="branchShareEffectiveTo">Effective to (optional)</label><input id="branchShareEffectiveTo" type="date">
+              <label for="branchShareNotes">Notes</label><textarea id="branchShareNotes" rows="2" maxlength="1000"></textarea>
+              <button type="submit">Save draft share rule</button><p id="branchShareRuleMessage" class="form-message" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+          <div class="branch-admin-grid">
+            <div><h4>Partner agreements</h4><div id="branchAgreementList" class="branch-record-list empty-state">Select a branch.</div></div>
+            <div><h4>Approved share rules</h4><div id="branchShareRuleList" class="branch-record-list empty-state">Select a branch.</div></div>
+          </div>
+          <p id="branchMessage" class="form-message" role="status" aria-live="polite"></p>
+        </section>
+
+                <section id="receptionDesk" class="ops-recent reception-desk" hidden>
           <div class="panel-head"><div><span class="eyebrow">OFFICE FRONT DESK</span><h3>Customer introduction desk</h3></div><span class="live-label">EMAIL & WHATSAPP</span></div>
           <p class="panel-note">Choose a ready-to-send introduction for the customer's requirement. Review the destination and category before sending.</p>
           <div class="reception-grid">
@@ -102,12 +185,14 @@
               <label for="inviteCustomerName">Customer name</label><input id="inviteCustomerName" name="name" required minlength="2" maxlength="120">
               <label for="inviteCustomerEmail">Email address</label><input id="inviteCustomerEmail" name="email" type="email" required maxlength="254">
               <label for="inviteCustomerPhone">Phone (optional)</label><input id="inviteCustomerPhone" name="phone" maxlength="24">
+              <div id="inviteBranchField"><label for="inviteBranchId">Branch assignment</label><select id="inviteBranchId" name="branchId"><option value="">No branch assignment</option></select></div>
               <button type="submit">Create invitation link</button><p id="customerInviteMessage" class="form-message" role="status" aria-live="polite"></p>
               <div id="invitationResult" class="invitation-result" hidden><label for="invitationUrl">One-time activation link · expires in 7 days</label><input id="invitationUrl" readonly><button id="copyInvitationUrl" type="button" class="secondary-action">Copy invitation link</button></div>
             </form>
             <form id="projectCreateForm" class="staff-form">
               <h4>Create a project</h4>
               <label for="projectCustomer">Activated customer account</label><select id="projectCustomer" name="customerId" required><option value="">Load customers…</option></select>
+              <div id="projectBranchField"><label for="projectBranchId">Branch (required for Branch Managers)</label><select id="projectBranchId" name="branchId"><option value="">No branch assignment</option></select></div>
               <label for="newProjectName">Project name</label><input id="newProjectName" name="name" required minlength="2" maxlength="120" placeholder="e.g. Industrial warehouse">
               <label for="newProjectLocation">Project location</label><input id="newProjectLocation" name="location" maxlength="180" placeholder="City / site address">
               <label for="newProjectDescription">Project description</label><textarea id="newProjectDescription" name="description" rows="2" maxlength="2000"></textarea>

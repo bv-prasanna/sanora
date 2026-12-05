@@ -11,6 +11,11 @@ test("every portal form has an explicitly mapped live feedback region", async ()
   const formIds = tags(html, "form").map(tag => attr(tag, "id")).filter(Boolean);
   const expected = {
     loginForm: "loginMessage",
+    branchCreateForm: "branchCreateMessage",
+    branchMemberForm: "branchMemberMessage",
+    branchAgreementForm: "branchAgreementMessage",
+    branchShareRuleForm: "branchShareRuleMessage",
+    branchAttributionForm: "branchAttributionMessage",
     receptionForm: "receptionMessage",
     customerInviteForm: "customerInviteMessage",
     projectCreateForm: "projectCreateMessage",

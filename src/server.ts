@@ -5,7 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency } from "@prisma/client";
+import { Prisma, PrismaClient, UserRole, ProjectStatus, LedgerType, LedgerStatus, EstimateStatus, EstimateCustomerDecision, PurchaseOrderStatus, LabourRecordStatus, ProjectUpdateCategory, ProjectDocumentCategory, ProjectDocumentStatus, TopUpRequestStatus, ProjectMilestoneStatus, ProjectTaskStatus, ProjectTaskPriority, ProjectInspectionCategory, ProjectInspectionStatus, InspectionCheckResult, NotificationType, LeadStatus, ScopeChangeStatus, ScopeChangeCustomerDecision, PropertyCategory, PropertyOfferingStatus, PropertyUnitStatus, PropertyAreaUnit, PropertySchemePlanType, PropertySchemeStatus, PropertySchemeLineType, PropertySchemeFrequency, BranchStatus, BranchMembershipStatus, BranchPartnerAgreementStatus, BranchBusinessType, BranchShareRuleStatus, BranchAttributionSource, BranchPartnerAllocationMethod, BranchShareCalculationBase } from "@prisma/client";
 import { z, ZodError } from "zod";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
@@ -105,9 +105,29 @@ const projectAccess = async (user: AuthUser, projectId: string, requiredAccess: 
   if (requiredAccess === "VIEW" && projectWideViewRoles.includes(user.role)) return true;
   const [member, project] = await Promise.all([
     prisma.projectMember.findFirst({ where: { projectId, userId: user.id }, select: { access: true } }),
-    prisma.project.findUnique({ where: { id: projectId }, select: { customerId: true, createdById: true } })
+    prisma.project.findUnique({ where: { id: projectId }, select: { customerId: true, createdById: true, branchId: true } })
   ]);
   if (!project) return false;
+  // Branch managers and partners are constrained to active branch assignments.
+  if (user.role === UserRole.BRANCH_MANAGER || user.role === UserRole.BRANCH_PARTNER) {
+    if (!project.branchId) return false;
+    const membership = await prisma.branchMembership.findFirst({
+      where: { branchId: project.branchId, userId: user.id, status: BranchMembershipStatus.ACTIVE, branch: { status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } },
+      select: { id: true }
+    });
+    if (!membership) return false;
+    if (user.role === UserRole.BRANCH_MANAGER) return true;
+    if (requiredAccess !== "VIEW") return false;
+    const agreement = await prisma.branchPartnerAgreement.findFirst({
+      where: {
+        branchId: project.branchId, userId: user.id, status: BranchPartnerAgreementStatus.ACTIVE,
+        startDate: { lte: new Date() },
+        OR: [{ endDate: null }, { endDate: { gt: new Date() } }]
+      },
+      select: { id: true }
+    });
+    return Boolean(agreement);
+  }
   if (project.createdById === user.id) return true;
   if (project.customerId === user.id) return requiredAccess === "VIEW";
   if (!member) return false;
@@ -115,6 +135,578 @@ const projectAccess = async (user: AuthUser, projectId: string, requiredAccess: 
   if (requiredAccess === "UPDATE") return member.access === "UPDATE" || member.access === "MANAGE";
   return member.access === "MANAGE";
 };
+
+const branchAdminRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS];
+const branchGlobalReadRoles: UserRole[] = [...branchAdminRoles, UserRole.FINANCE, UserRole.AUDITOR];
+const branchReadRoles: UserRole[] = [...branchGlobalReadRoles, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER];
+
+async function userBranchIds(user: AuthUser): Promise<string[]> {
+  const memberships = await prisma.branchMembership.findMany({
+    where: { userId: user.id, status: BranchMembershipStatus.ACTIVE, branch: { status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } },
+    select: { branchId: true }
+  });
+  if (user.role === UserRole.BRANCH_MANAGER) return memberships.map(item => item.branchId);
+  if (user.role === UserRole.BRANCH_PARTNER) {
+    const agreements = await prisma.branchPartnerAgreement.findMany({
+      where: {
+        userId: user.id, status: BranchPartnerAgreementStatus.ACTIVE,
+        startDate: { lte: new Date() },
+        OR: [{ endDate: null }, { endDate: { gt: new Date() } }]
+      },
+      select: { branchId: true }
+    });
+    const active = new Set(agreements.map(item => item.branchId));
+    return memberships.map(item => item.branchId).filter(branchId => active.has(branchId));
+  }
+  return [];
+}
+
+app.get("/api/branch-candidates", authenticate, allow(...branchAdminRoles), asyncRoute(async (_req, res) => {
+  const candidates = await prisma.user.findMany({
+    where: {
+      active: true,
+      role: { in: [UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SALES, UserRole.FRONT_DESK, UserRole.SITE_ENGINEER, UserRole.PROCUREMENT, UserRole.FINANCE] }
+    },
+    select: { id: true, name: true, email: true, role: true },
+    orderBy: [{ name: "asc" }, { email: "asc" }],
+    take: 250
+  });
+  return res.json({ candidates });
+}));
+
+app.get("/api/branch-attribution-candidates", authenticate, allow(...branchAdminRoles), asyncRoute(async (_req, res) => {
+  const [projects, leads] = await Promise.all([
+    prisma.project.findMany({
+      where: { branchId: null },
+      select: { id: true, code: true, name: true, status: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    }),
+    prisma.lead.findMany({
+      where: { branchId: null },
+      select: { id: true, name: true, interest: true, status: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 200
+    })
+  ]);
+  return res.json({ projects, leads });
+}));
+
+app.get("/api/branches", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branches." } });
+  const branchIds = branchGlobalReadRoles.includes(req.user!.role) ? null : await userBranchIds(req.user!);
+  const branches = await prisma.branch.findMany({
+    where: { ...(branchIds ? { id: { in: branchIds } } : {}), status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] },
+    orderBy: [{ city: "asc" }, { name: "asc" }],
+    include: { _count: { select: { projects: true, memberships: true } } }
+  });
+  return res.json({ branches });
+}));
+
+app.get("/api/branches/:id", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branches." } });
+  const id = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(id)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const branchRecord = await prisma.branch.findUnique({
+    where: { id },
+    include: { _count: { select: { projects: true, leads: true, memberships: true, partnerAgreements: true, shareRules: true } } }
+  });
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  return res.json({ branch: branchRecord });
+}));
+
+app.get("/api/branches/:id/attributions", authenticate, allow(...branchAdminRoles, UserRole.BRANCH_MANAGER), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) {
+    return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  }
+  const records = await prisma.branchAttribution.findMany({
+    where: { branchId },
+    orderBy: [{ sourceType: "asc" }, { createdAt: "desc" }],
+    include: { assignedBy: { select: { id: true, name: true } } }
+  });
+  const projectIds = records.filter(record => record.sourceType === BranchAttributionSource.PROJECT).map(record => record.sourceId);
+  const leadIds = records.filter(record => record.sourceType === BranchAttributionSource.LEAD).map(record => record.sourceId);
+  const [projects, leads] = await Promise.all([
+    projectIds.length ? prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true, status: true } }) : Promise.resolve([]),
+    leadIds.length ? prisma.lead.findMany({ where: { id: { in: leadIds } }, select: { id: true, name: true, interest: true, status: true, createdAt: true } }) : Promise.resolve([])
+  ]);
+  const projectById = new Map(projects.map(project => [project.id, project]));
+  const leadById = new Map(leads.map(lead => [lead.id, lead]));
+  const attributions = records.map(record => ({
+    ...record,
+    source: record.sourceType === BranchAttributionSource.PROJECT
+      ? projectById.get(record.sourceId) ?? null
+      : leadById.get(record.sourceId) ?? null
+  }));
+  return res.json({ attributions });
+}));
+
+app.get("/api/branches/:id/members", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branch members." } });
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const memberships = await prisma.branchMembership.findMany({
+    where: { branchId, ...(req.user!.role === UserRole.BRANCH_PARTNER ? { userId: req.user!.id } : {}) },
+    orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+    include: { user: { select: { id: true, name: true, email: true, role: true, active: true } } }
+  });
+  return res.json({ memberships });
+}));
+
+app.get("/api/branches/:id/partner-agreements", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view partner agreements." } });
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const agreements = await prisma.branchPartnerAgreement.findMany({
+    where: { branchId, ...(req.user!.role === UserRole.BRANCH_PARTNER ? { userId: req.user!.id } : {}) },
+    orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+    include: { partner: { select: { id: true, name: true, email: true, phone: true, role: true } }, createdBy: { select: { id: true, name: true } }, reviewedBy: { select: { id: true, name: true } } }
+  });
+  return res.json({ agreements });
+}));
+
+app.get("/api/branches/:id/share-rules", authenticate, asyncRoute(async (req, res) => {
+  if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view share rules." } });
+  const branchId = routeParam(req, "id");
+  if (!branchGlobalReadRoles.includes(req.user!.role) && !(await userBranchIds(req.user!)).includes(branchId)) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const rules = await prisma.branchShareRule.findMany({
+    where: { branchId, ...(branchGlobalReadRoles.includes(req.user!.role) ? {} : { status: BranchShareRuleStatus.APPROVED }) },
+    orderBy: [{ businessType: "asc" }, { effectiveFrom: "desc" }],
+    include: { createdBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } } }
+  });
+  return res.json({ rules });
+}));
+
+app.post("/api/branches", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const body = z.object({
+    code: z.string().trim().min(2).max(24).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/),
+    name: z.string().trim().min(2).max(120),
+    address: z.string().trim().max(300).optional(),
+    locality: z.string().trim().max(120).optional(),
+    city: z.string().trim().min(2).max(100),
+    state: z.string().trim().min(2).max(100),
+    country: z.string().trim().min(2).max(80).default("India"),
+    contactName: z.string().trim().max(120).optional(),
+    contactPhone: z.string().trim().max(24).optional(),
+    contactEmail: z.string().trim().email().max(254).optional(),
+    serviceTerritories: z.array(z.string().trim().min(2).max(100)).max(100).default([]),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional()
+  }).superRefine((value, ctx) => {
+    const start = value.startDate ? new Date(value.startDate) : new Date();
+    if (value.endDate && new Date(value.endDate) <= start) ctx.addIssue({ code: "custom", message: "Branch end date must be after its start date.", path: ["endDate"] });
+  }).parse(req.body);
+  const branchRecord = await prisma.$transaction(async tx => {
+    const created = await tx.branch.create({ data: { ...body, startDate: body.startDate ? new Date(body.startDate) : undefined, endDate: body.endDate ? new Date(body.endDate) : null } });
+    await audit(tx, req.user!.id, "BRANCH_CREATED", "Branch", created.id, { code: created.code, city: created.city });
+    return created;
+  });
+  return res.status(201).json({ branch: branchRecord, message: "Branch created." });
+}));
+
+app.patch("/api/branches/:id", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({
+    name: z.string().trim().min(2).max(120).optional(),
+    address: z.string().trim().max(300).nullable().optional(),
+    locality: z.string().trim().max(120).nullable().optional(),
+    city: z.string().trim().min(2).max(100).optional(),
+    state: z.string().trim().min(2).max(100).optional(),
+    country: z.string().trim().min(2).max(80).optional(),
+    contactName: z.string().trim().max(120).nullable().optional(),
+    contactPhone: z.string().trim().max(24).nullable().optional(),
+    contactEmail: z.string().trim().email().max(254).nullable().optional(),
+    serviceTerritories: z.array(z.string().trim().min(2).max(100)).max(100).optional(),
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().nullable().optional(),
+    status: z.nativeEnum(BranchStatus).optional()
+  }).parse(req.body);
+  if (!Object.keys(body).length) return res.status(400).json({ error: { code: "EMPTY_BRANCH_UPDATE", message: "Provide at least one branch field to update." } });
+  const current = await prisma.branch.findUnique({ where: { id } });
+  if (!current) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Branch was not found." } });
+  const nextStart = body.startDate ? new Date(body.startDate) : current.startDate;
+  const nextEnd = body.endDate === undefined ? current.endDate : body.endDate ? new Date(body.endDate) : null;
+  if (nextEnd && nextEnd <= nextStart) return res.status(400).json({ error: { code: "INVALID_BRANCH_DATES", message: "Branch end date must be after its start date." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branch.update({ where: { id }, data: { ...body, startDate: body.startDate ? new Date(body.startDate) : undefined, endDate: body.endDate ? new Date(body.endDate) : body.endDate } });
+    await audit(tx, req.user!.id, "BRANCH_UPDATED", "Branch", id, { changes: Object.keys(body), status: saved.status });
+    return saved;
+  });
+  return res.json({ branch: updated, message: "Branch updated." });
+}));
+
+app.post("/api/branches/:id/members", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  const body = z.object({ userId: z.string().uuid() }).parse(req.body);
+  const [branchRecord, memberUser] = await Promise.all([
+    prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } }),
+    prisma.user.findFirst({ where: { id: body.userId, active: true, role: { in: [UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SALES, UserRole.FRONT_DESK, UserRole.SITE_ENGINEER, UserRole.PROCUREMENT, UserRole.FINANCE] } }, select: { id: true, name: true, role: true } })
+  ]);
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
+  if (!memberUser) return res.status(400).json({ error: { code: "INVALID_BRANCH_MEMBER", message: "Select an active branch manager, partner or branch operations user." } });
+  const membership = await prisma.$transaction(async tx => {
+    const saved = await tx.branchMembership.upsert({
+      where: { branchId_userId: { branchId, userId: memberUser.id } },
+      create: { branchId, userId: memberUser.id, status: BranchMembershipStatus.ACTIVE },
+      update: { status: BranchMembershipStatus.ACTIVE }
+    });
+    await audit(tx, req.user!.id, "BRANCH_MEMBER_ASSIGNED", "BranchMembership", saved.id, { branchId, userId: memberUser.id, role: memberUser.role });
+    return saved;
+  });
+  return res.status(201).json({ membership, user: memberUser, message: "Branch member assigned." });
+}));
+
+app.delete("/api/branches/:id/members/:userId", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  const userId = routeParam(req, "userId");
+  const membership = await prisma.branchMembership.findUnique({ where: { branchId_userId: { branchId, userId } } });
+  if (!membership) return res.status(404).json({ error: { code: "BRANCH_MEMBERSHIP_NOT_FOUND", message: "Branch membership was not found." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchMembership.update({ where: { id: membership.id }, data: { status: BranchMembershipStatus.INACTIVE } });
+    await audit(tx, req.user!.id, "BRANCH_MEMBER_REVOKED", "BranchMembership", saved.id, { branchId, userId });
+    return saved;
+  });
+  return res.json({ membership: updated, message: "Branch membership revoked. Branch-scoped access is no longer available." });
+}));
+
+app.post("/api/branches/:id/partner-agreements", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  const body = z.object({
+    userId: z.string().uuid(),
+    startDate: z.string().datetime(),
+    endDate: z.string().datetime().optional(),
+    participationWeightBps: z.number().int().min(0).max(10000).default(10000),
+    participationRole: z.string().trim().max(60).optional(),
+    agreementReference: z.string().trim().max(120).optional(),
+    notes: z.string().trim().max(2000).optional()
+  }).superRefine((value, ctx) => {
+    if (value.endDate && new Date(value.endDate) <= new Date(value.startDate)) ctx.addIssue({ code: "custom", message: "Agreement end date must be after its start date.", path: ["endDate"] });
+  }).parse(req.body);
+  const [branchRecord, partner] = await Promise.all([
+    prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } }),
+    prisma.user.findFirst({ where: { id: body.userId, role: UserRole.BRANCH_PARTNER, active: true }, select: { id: true } })
+  ]);
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
+  if (!partner) return res.status(400).json({ error: { code: "BRANCH_PARTNER_REQUIRED", message: "Select an active user with the Branch Partner role." } });
+  const agreement = await prisma.$transaction(async tx => {
+    const created = await tx.branchPartnerAgreement.create({
+      data: { branchId, userId: partner.id, startDate: new Date(body.startDate), endDate: body.endDate ? new Date(body.endDate) : null, participationWeightBps: body.participationWeightBps, participationRole: body.participationRole, agreementReference: body.agreementReference, notes: body.notes, createdById: req.user!.id }
+    });
+    await tx.branchMembership.upsert({
+      where: { branchId_userId: { branchId, userId: partner.id } },
+      create: { branchId, userId: partner.id, status: BranchMembershipStatus.ACTIVE },
+      update: { status: BranchMembershipStatus.ACTIVE }
+    });
+    await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_CREATED", "BranchPartnerAgreement", created.id, { branchId, userId: partner.id, status: created.status });
+    return created;
+  });
+  return res.status(201).json({ agreement, message: "Partner agreement created in draft. A different authorised reviewer must approve it before it becomes active." });
+}));
+
+app.post("/api/branch-partner-agreements/:id/approve", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const agreement = await prisma.branchPartnerAgreement.findUnique({ where: { id } });
+  if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
+  if (agreement.status !== BranchPartnerAgreementStatus.DRAFT) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_ALREADY_REVIEWED", message: "Only draft agreements can be approved." } });
+  if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot approve their own agreement." } });
+  if (agreement.endDate && agreement.endDate <= new Date()) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_EXPIRED", message: "An expired agreement cannot be activated." } });
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const current = await tx.branchPartnerAgreement.findUnique({ where: { id } });
+      if (!current || current.status !== BranchPartnerAgreementStatus.DRAFT) throw Object.assign(new Error("Only draft agreements can be approved."), { status: 409, code: "BRANCH_AGREEMENT_ALREADY_REVIEWED" });
+      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
+      const partner = await tx.user.findFirst({ where: { id: current.userId, active: true, role: UserRole.BRANCH_PARTNER }, select: { id: true } });
+      if (!branchRecord || !partner) throw Object.assign(new Error("The branch or partner account is no longer active."), { status: 409, code: "BRANCH_PARTNER_NOT_ACTIVE" });
+      const overlapping = await tx.branchPartnerAgreement.findFirst({
+        where: {
+          id: { not: id }, branchId: current.branchId, userId: current.userId,
+          status: BranchPartnerAgreementStatus.ACTIVE,
+          startDate: { lte: current.endDate ?? new Date("9999-12-31T00:00:00.000Z") },
+          OR: [{ endDate: null }, { endDate: { gt: current.startDate } }]
+        }
+      });
+      if (overlapping) throw Object.assign(new Error("An active agreement already overlaps this partner and branch period."), { status: 409, code: "BRANCH_AGREEMENT_OVERLAP" });
+      const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.ACTIVE, reviewedById: req.user!.id, reviewedAt: new Date() } });
+      await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_APPROVED", "BranchPartnerAgreement", id, { branchId: current.branchId, userId: current.userId });
+      return saved;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return res.json({ agreement: updated, message: "Branch partner agreement approved." });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2034") return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_CONCURRENT_CHANGE", message: "The agreement changed during approval. Refresh and retry." } });
+    throw error;
+  }
+}));
+
+app.post("/api/branch-partner-agreements/:id/suspend", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const agreement = await prisma.branchPartnerAgreement.findUnique({ where: { id } });
+  if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
+  if (agreement.status !== BranchPartnerAgreementStatus.ACTIVE) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_ACTIVE", message: "Only active agreements can be suspended." } });
+  if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot suspend their own agreement." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.SUSPENDED, statusChangedById: req.user!.id, statusChangedAt: new Date(), statusReason: body.reason } });
+    await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_SUSPENDED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId, reason: body.reason });
+    return saved;
+  });
+  return res.json({ agreement: updated, message: "Partner agreement suspended. Branch partner access has been revoked." });
+}));
+
+app.post("/api/branch-partner-agreements/:id/terminate", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const agreement = await prisma.branchPartnerAgreement.findUnique({ where: { id } });
+  if (!agreement) return res.status(404).json({ error: { code: "BRANCH_AGREEMENT_NOT_FOUND", message: "Partner agreement was not found." } });
+  if (agreement.status !== BranchPartnerAgreementStatus.ACTIVE && agreement.status !== BranchPartnerAgreementStatus.SUSPENDED) return res.status(409).json({ error: { code: "BRANCH_AGREEMENT_NOT_TERMINABLE", message: "Only active or suspended agreements can be terminated." } });
+  if (!isMakerCheckerValid(agreement.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The agreement creator cannot terminate their own agreement." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchPartnerAgreement.update({ where: { id }, data: { status: BranchPartnerAgreementStatus.TERMINATED, statusChangedById: req.user!.id, statusChangedAt: new Date(), statusReason: body.reason } });
+    await audit(tx, req.user!.id, "BRANCH_PARTNER_AGREEMENT_TERMINATED", "BranchPartnerAgreement", id, { branchId: agreement.branchId, userId: agreement.userId, reason: body.reason });
+    return saved;
+  });
+  return res.json({ agreement: updated, message: "Partner agreement terminated. Branch partner access has been revoked." });
+}));
+
+app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const branchId = routeParam(req, "id");
+  const body = z.object({
+    businessType: z.nativeEnum(BranchBusinessType),
+    rateBasisPoints: z.number().int().min(0).max(10000),
+    calculationBase: z.nativeEnum(BranchShareCalculationBase).default("ELIGIBLE_COLLECTED_AMOUNT"),
+    allocationMethod: z.nativeEnum(BranchPartnerAllocationMethod).default("EQUAL_SPLIT"),
+    capAmount: z.number().positive().max(1_000_000_000_000).optional(),
+    floorAmount: z.number().nonnegative().max(1_000_000_000_000).optional(),
+    excludeTaxes: z.boolean().default(true),
+    excludeDiscounts: z.boolean().default(true),
+    excludeRefunds: z.boolean().default(true),
+    excludePassThroughExpenses: z.boolean().default(true),
+    excludeMaterialLabourCosts: z.boolean().default(true),
+    excludeFinanceCharges: z.boolean().default(true),
+    excludeReferralRewards: z.boolean().default(true),
+    roundingScale: z.number().int().min(0).max(4).default(2),
+    eligibleMilestones: z.array(z.string().trim().min(2).max(80)).max(20).default([]),
+    effectiveFrom: z.string().datetime(),
+    effectiveTo: z.string().datetime().optional(),
+    notes: z.string().trim().max(1000).optional()
+  }).superRefine((value, ctx) => {
+    if (value.effectiveTo && new Date(value.effectiveTo) <= new Date(value.effectiveFrom)) ctx.addIssue({ code: "custom", message: "Effective end must be after effective start.", path: ["effectiveTo"] });
+    if (value.capAmount !== undefined && value.floorAmount !== undefined && value.floorAmount > value.capAmount) ctx.addIssue({ code: "custom", message: "Floor amount cannot exceed cap amount.", path: ["floorAmount"] });
+  }).parse(req.body);
+  const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } });
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
+  let rule: Awaited<ReturnType<typeof prisma.branchShareRule.create>>;
+  try {
+    rule = await prisma.$transaction(async tx => {
+      const latest = await tx.branchShareRule.aggregate({ where: { branchId, businessType: body.businessType }, _max: { version: true } });
+      const version = (latest._max.version ?? 0) + 1;
+      const created = await tx.branchShareRule.create({ data: {
+        branchId, businessType: body.businessType, version, rateBasisPoints: body.rateBasisPoints,
+        calculationBase: body.calculationBase, allocationMethod: body.allocationMethod,
+        capAmount: body.capAmount === undefined ? null : new Prisma.Decimal(body.capAmount),
+        floorAmount: body.floorAmount === undefined ? null : new Prisma.Decimal(body.floorAmount),
+        excludeTaxes: body.excludeTaxes, excludeDiscounts: body.excludeDiscounts, excludeRefunds: body.excludeRefunds,
+        excludePassThroughExpenses: body.excludePassThroughExpenses, excludeMaterialLabourCosts: body.excludeMaterialLabourCosts,
+        excludeFinanceCharges: body.excludeFinanceCharges, excludeReferralRewards: body.excludeReferralRewards,
+        roundingScale: body.roundingScale, eligibleMilestones: body.eligibleMilestones,
+        effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null,
+        notes: body.notes, createdById: req.user!.id
+      } });
+      await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_CREATED", "BranchShareRule", created.id, { branchId, businessType: created.businessType, version: created.version, rateBasisPoints: created.rateBasisPoints });
+      return created;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2034" || (error as { code?: string }).code === "P2002") return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_VERSION_CONFLICT", message: "A share rule version was created concurrently. Refresh and retry." } });
+    throw error;
+  }
+  return res.status(201).json({ rule, message: "Share rule created in draft. A different director or super admin must approve it." });
+}));
+
+app.post("/api/branch-share-rules/:id/preview", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({
+    baseAmount: z.number().nonnegative().max(1_000_000_000_000),
+    taxAmount: z.number().nonnegative().default(0),
+    discountAmount: z.number().nonnegative().default(0),
+    refundAmount: z.number().nonnegative().default(0),
+    passThroughExpenseAmount: z.number().nonnegative().default(0),
+    materialLabourCostAmount: z.number().nonnegative().default(0),
+    financeChargeAmount: z.number().nonnegative().default(0),
+    referralRewardAmount: z.number().nonnegative().default(0)
+  }).parse(req.body);
+  const rule = await prisma.branchShareRule.findUnique({ where: { id } });
+  if (!rule) return res.status(404).json({ error: { code: "BRANCH_SHARE_RULE_NOT_FOUND", message: "Branch share rule was not found." } });
+  if (rule.status !== BranchShareRuleStatus.DRAFT) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_NOT_DRAFT", message: "Only draft share rules can be previewed." } });
+  const partners = await prisma.branchPartnerAgreement.findMany({
+    where: {
+      branchId: rule.branchId, status: BranchPartnerAgreementStatus.ACTIVE,
+      partner: { is: { active: true, role: UserRole.BRANCH_PARTNER } },
+      startDate: { lte: rule.effectiveFrom },
+      OR: [{ endDate: null }, { endDate: { gt: rule.effectiveFrom } }]
+    },
+    select: { userId: true, participationWeightBps: true, partner: { select: { name: true, email: true } } },
+    orderBy: { userId: "asc" }
+  });
+  if (!partners.length) return res.status(409).json({ error: { code: "BRANCH_PARTNERS_REQUIRED", message: "At least one active partner agreement is required before a share preview can be generated." } });
+  let eligibleBase = new Prisma.Decimal(body.baseAmount);
+  const deductions = [
+    [rule.excludeTaxes, body.taxAmount],
+    [rule.excludeDiscounts, body.discountAmount],
+    [rule.excludeRefunds, body.refundAmount],
+    [rule.excludePassThroughExpenses, body.passThroughExpenseAmount],
+    [rule.excludeMaterialLabourCosts, body.materialLabourCostAmount],
+    [rule.excludeFinanceCharges, body.financeChargeAmount],
+    [rule.excludeReferralRewards, body.referralRewardAmount]
+  ] as const;
+  for (const [exclude, amount] of deductions) if (exclude) eligibleBase = eligibleBase.minus(amount);
+  if (eligibleBase.isNegative()) return res.status(400).json({ error: { code: "NEGATIVE_ELIGIBLE_BASE", message: "Configured exclusions exceed the sample base amount." } });
+  let totalShare = eligibleBase.mul(rule.rateBasisPoints).div(10000);
+  if (rule.floorAmount && totalShare.lessThan(rule.floorAmount)) totalShare = rule.floorAmount;
+  if (rule.capAmount && totalShare.greaterThan(rule.capAmount)) totalShare = rule.capAmount;
+  totalShare = new Prisma.Decimal(totalShare.toFixed(rule.roundingScale));
+  const totalWeight = partners.reduce((sum, partner) => sum + partner.participationWeightBps, 0);
+  const allocationValid = rule.allocationMethod === BranchPartnerAllocationMethod.EQUAL_SPLIT || totalWeight === 10000;
+  const allocations: Array<{ userId: string; name: string; weightBasisPoints: number; amount: string }> = [];
+  if (allocationValid) {
+    let allocated = new Prisma.Decimal(0);
+    partners.forEach((partner, index) => {
+      const equalWeightBase = Math.floor(10000 / partners.length);
+      const equalWeightRemainder = 10000 % partners.length;
+      const weight = rule.allocationMethod === BranchPartnerAllocationMethod.EQUAL_SPLIT
+        ? equalWeightBase + (index < equalWeightRemainder ? 1 : 0)
+        : partner.participationWeightBps;
+      const amount = index === partners.length - 1
+        ? totalShare.minus(allocated)
+        : new Prisma.Decimal(totalShare.mul(weight).div(10000).toFixed(rule.roundingScale));
+      allocated = allocated.plus(amount);
+      allocations.push({ userId: partner.userId, name: partner.partner.name, weightBasisPoints: weight, amount: amount.toFixed(rule.roundingScale) });
+    });
+  }
+  const snapshot = {
+    baseAmount: body.baseAmount, deductions: {
+      taxes: rule.excludeTaxes ? body.taxAmount : 0,
+      discounts: rule.excludeDiscounts ? body.discountAmount : 0,
+      refunds: rule.excludeRefunds ? body.refundAmount : 0,
+      passThroughExpenses: rule.excludePassThroughExpenses ? body.passThroughExpenseAmount : 0,
+      materialLabourCosts: rule.excludeMaterialLabourCosts ? body.materialLabourCostAmount : 0,
+      financeCharges: rule.excludeFinanceCharges ? body.financeChargeAmount : 0,
+      referralRewards: rule.excludeReferralRewards ? body.referralRewardAmount : 0
+    },
+    calculationBase: rule.calculationBase, rateBasisPoints: rule.rateBasisPoints,
+    eligibleBase: eligibleBase.toFixed(rule.roundingScale), totalShare: totalShare.toFixed(rule.roundingScale),
+    allocationMethod: rule.allocationMethod, totalPartnerWeightBasisPoints: totalWeight, allocationValid,
+    eligibleMilestones: rule.eligibleMilestones,
+    partners: partners.map(partner => ({ userId: partner.userId, weightBasisPoints: partner.participationWeightBps })),
+    allocations, roundingScale: rule.roundingScale, capAmount: rule.capAmount?.toString() ?? null, floorAmount: rule.floorAmount?.toString() ?? null
+  };
+  const saved = await prisma.$transaction(async tx => {
+    const updated = await tx.branchShareRule.update({ where: { id }, data: { previewedAt: new Date(), previewSnapshot: snapshot as Prisma.InputJsonValue } });
+    await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_PREVIEWED", "BranchShareRule", id, { branchId: rule.branchId, version: rule.version, calculationBase: rule.calculationBase, totalShare: totalShare.toFixed(rule.roundingScale), allocationValid });
+    return updated;
+  });
+  return res.json({ rule: saved, preview: snapshot, message: allocationValid ? "Worked sample preview saved. Review the inputs before independent approval." : "Preview saved, but fixed partner weights must total 10,000 basis points before approval." });
+}));
+
+app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const rule = await prisma.branchShareRule.findUnique({ where: { id } });
+  if (!rule) return res.status(404).json({ error: { code: "BRANCH_SHARE_RULE_NOT_FOUND", message: "Branch share rule was not found." } });
+  if (rule.status !== BranchShareRuleStatus.DRAFT) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_ALREADY_REVIEWED", message: "Only draft share rules can be approved." } });
+  if (!isMakerCheckerValid(rule.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The share rule creator cannot approve their own rule." } });
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const current = await tx.branchShareRule.findUnique({ where: { id } });
+      if (!current || current.status !== BranchShareRuleStatus.DRAFT) throw Object.assign(new Error("Only draft share rules can be approved."), { status: 409, code: "BRANCH_SHARE_RULE_ALREADY_REVIEWED" });
+      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
+      if (!branchRecord) throw Object.assign(new Error("The branch is no longer active."), { status: 409, code: "BRANCH_NOT_ACTIVE" });
+      if (!current.previewedAt || !current.previewSnapshot) throw Object.assign(new Error("A worked calculation preview is required before approval."), { status: 409, code: "BRANCH_SHARE_RULE_PREVIEW_REQUIRED" });
+      const previewSnapshot = current.previewSnapshot as unknown as { allocationValid?: boolean; partners?: Array<{ userId: string; weightBasisPoints: number }> };
+      const activePartners = await tx.branchPartnerAgreement.findMany({
+        where: {
+          branchId: current.branchId, status: BranchPartnerAgreementStatus.ACTIVE,
+          partner: { is: { active: true, role: UserRole.BRANCH_PARTNER } },
+          startDate: { lte: current.effectiveFrom },
+          OR: [{ endDate: null }, { endDate: { gt: current.effectiveFrom } }]
+        },
+        select: { userId: true, participationWeightBps: true },
+        orderBy: { userId: "asc" }
+      });
+      const currentPartnerFingerprint = activePartners.map(partner => ({ userId: partner.userId, weightBasisPoints: partner.participationWeightBps }));
+      if (JSON.stringify(currentPartnerFingerprint) !== JSON.stringify(previewSnapshot.partners ?? [])) throw Object.assign(new Error("Partner agreements changed after preview. Generate a fresh calculation preview."), { status: 409, code: "BRANCH_SHARE_RULE_PREVIEW_STALE" });
+      if (!previewSnapshot.allocationValid) throw Object.assign(new Error("Partner allocation is invalid. Correct the partner weights and generate a new preview."), { status: 409, code: "BRANCH_PARTNER_WEIGHTS_INVALID" });
+      const totalWeight = activePartners.reduce((sum, partner) => sum + partner.participationWeightBps, 0);
+      if (current.allocationMethod === BranchPartnerAllocationMethod.FIXED_WEIGHTS && (!activePartners.length || totalWeight !== 10000)) throw Object.assign(new Error("Fixed partner weights must total exactly 10,000 basis points for the rule effective date."), { status: 409, code: "BRANCH_PARTNER_WEIGHTS_INVALID" });
+      const overlapping = await tx.branchShareRule.findFirst({
+        where: {
+          id: { not: id }, branchId: current.branchId, businessType: current.businessType, status: BranchShareRuleStatus.APPROVED,
+          effectiveFrom: { lte: current.effectiveTo ?? new Date("9999-12-31T00:00:00.000Z") },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gt: current.effectiveFrom } }]
+        }
+      });
+      if (overlapping) throw Object.assign(new Error("An approved share rule already overlaps this business type and effective period."), { status: 409, code: "BRANCH_SHARE_RULE_OVERLAP" });
+      const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.APPROVED, approvedById: req.user!.id, approvedAt: new Date() } });
+      await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_APPROVED", "BranchShareRule", id, { branchId: current.branchId, businessType: current.businessType, rateBasisPoints: current.rateBasisPoints });
+      return saved;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return res.json({ rule: updated, message: "Branch share rule approved." });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2034") return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_CONCURRENT_CHANGE", message: "The share rule changed during approval. Refresh and retry." } });
+    throw error;
+  }
+}));
+
+app.post("/api/branch-share-rules/:id/retire", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR), asyncRoute(async (req, res) => {
+  const id = routeParam(req, "id");
+  const body = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const rule = await prisma.branchShareRule.findUnique({ where: { id } });
+  if (!rule) return res.status(404).json({ error: { code: "BRANCH_SHARE_RULE_NOT_FOUND", message: "Branch share rule was not found." } });
+  if (rule.status !== BranchShareRuleStatus.APPROVED) return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_NOT_ACTIVE", message: "Only approved share rules can be retired." } });
+  if (!isMakerCheckerValid(rule.createdById, req.user!.id)) return res.status(403).json({ error: { code: "MAKER_CHECKER_VIOLATION", message: "The share rule creator cannot retire their own rule." } });
+  const updated = await prisma.$transaction(async tx => {
+    const saved = await tx.branchShareRule.update({ where: { id }, data: { status: BranchShareRuleStatus.RETIRED, retiredById: req.user!.id, retiredAt: new Date(), retirementReason: body.reason } });
+    await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_RETIRED", "BranchShareRule", id, { branchId: rule.branchId, businessType: rule.businessType, reason: body.reason });
+    return saved;
+  });
+  return res.json({ rule: updated, message: "Branch share rule retired." });
+}));
+
+app.post("/api/projects/:id/branch-attribution", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const projectId = routeParam(req, "id");
+  const body = z.object({ branchId: z.string().uuid(), notes: z.string().trim().max(1000).optional() }).parse(req.body);
+  const [project, branchRecord] = await Promise.all([
+    prisma.project.findUnique({ where: { id: projectId } }),
+    prisma.branch.findFirst({ where: { id: body.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } })
+  ]);
+  if (!project) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
+  if (project.branchId) return res.status(409).json({ error: { code: "PROJECT_BRANCH_ALREADY_ASSIGNED", message: "Project already belongs to a branch. Use a controlled reassignment workflow." } });
+  const attribution = await prisma.$transaction(async tx => {
+    const updated = await tx.project.update({ where: { id: projectId }, data: { branchId: body.branchId } });
+    const record = await tx.branchAttribution.create({ data: { branchId: body.branchId, sourceType: BranchAttributionSource.PROJECT, sourceId: projectId, assignedById: req.user!.id, notes: body.notes } });
+    await audit(tx, req.user!.id, "PROJECT_BRANCH_ATTRIBUTED", "Project", projectId, { branchId: body.branchId, attributionId: record.id });
+    return { project: updated, attribution: record };
+  });
+  return res.status(201).json({ ...attribution, message: "Project attributed to branch." });
+}));
+
+app.post("/api/leads/:id/branch-attribution", authenticate, allow(...branchAdminRoles), asyncRoute(async (req, res) => {
+  const leadId = routeParam(req, "id");
+  const body = z.object({ branchId: z.string().uuid(), notes: z.string().trim().max(1000).optional() }).parse(req.body);
+  const [lead, branchRecord] = await Promise.all([
+    prisma.lead.findUnique({ where: { id: leadId } }),
+    prisma.branch.findFirst({ where: { id: body.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } })
+  ]);
+  if (!lead) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
+  if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
+  if (lead.branchId) return res.status(409).json({ error: { code: "LEAD_BRANCH_ALREADY_ASSIGNED", message: "Lead already belongs to a branch. Use a controlled reassignment workflow." } });
+  const attribution = await prisma.$transaction(async tx => {
+    const updated = await tx.lead.update({ where: { id: leadId }, data: { branchId: body.branchId } });
+    const record = await tx.branchAttribution.create({ data: { branchId: body.branchId, sourceType: BranchAttributionSource.LEAD, sourceId: leadId, assignedById: req.user!.id, notes: body.notes } });
+    await audit(tx, req.user!.id, "LEAD_BRANCH_ATTRIBUTED", "Lead", leadId, { branchId: body.branchId, attributionId: record.id });
+    return { lead: updated, attribution: record };
+  });
+  return res.status(201).json({ ...attribution, message: "Lead attributed to branch." });
+}));
 
 const documentMaxBytes = 15 * 1024 * 1024;
 const allowedDocumentTypes = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]);
@@ -606,20 +1198,38 @@ app.post("/api/property-schemes/:id/publish", authenticate, allow(...propertyRev
 }));
 
 app.get("/api/projects", authenticate, asyncRoute(async (req, res) => {
-  const where: Prisma.ProjectWhereInput = projectWideViewRoles.includes(req.user!.role)
-    ? {}
-    : req.user!.role === UserRole.CUSTOMER
-      ? { OR: [{ customerId: req.user!.id }, { members: { some: { userId: req.user!.id } } }] }
-      : { OR: [{ createdById: req.user!.id }, { members: { some: { userId: req.user!.id } } }] };
+  let where: Prisma.ProjectWhereInput;
+  if (projectWideViewRoles.includes(req.user!.role)) where = {};
+  else if (req.user!.role === UserRole.CUSTOMER) where = { OR: [{ customerId: req.user!.id }, { members: { some: { userId: req.user!.id } } }] };
+  else if (req.user!.role === UserRole.BRANCH_MANAGER || req.user!.role === UserRole.BRANCH_PARTNER) {
+    const branchIds = await userBranchIds(req.user!);
+    where = { branchId: { in: branchIds } };
+  } else where = { OR: [{ createdById: req.user!.id }, { members: { some: { userId: req.user!.id } } }] };
+  if (req.user!.role === UserRole.BRANCH_PARTNER) {
+    const projects = await prisma.project.findMany({
+      where, orderBy: { updatedAt: "desc" },
+      select: { id: true, code: true, name: true, location: true, status: true, branchId: true, createdAt: true, updatedAt: true }
+    });
+    return res.json({ projects });
+  }
   const projects = await prisma.project.findMany({ where, orderBy: { updatedAt: "desc" }, include: { estimates: { where: req.user!.role === UserRole.CUSTOMER ? { status: { in: [EstimateStatus.SUBMITTED, EstimateStatus.APPROVED, EstimateStatus.SUPERSEDED, EstimateStatus.REJECTED] } } : undefined, orderBy: { version: "desc" }, take: 1, include: { lines: true } } } });
   return res.json({ projects });
 }));
 
-const customerAdminRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SALES];
+const customerAdminRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.SALES];
 const invitationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
-app.get("/api/customers", authenticate, allow(...customerAdminRoles), asyncRoute(async (_req, res) => {
+app.get("/api/customers", authenticate, allow(...customerAdminRoles), asyncRoute(async (req, res) => {
+  let customerIds: string[] | undefined;
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const branchIds = await userBranchIds(req.user!);
+    const [branchProjects, branchInvitations] = await Promise.all([
+      prisma.project.findMany({ where: { branchId: { in: branchIds } }, select: { customerId: true }, distinct: ["customerId"] }),
+      prisma.customerInvitation.findMany({ where: { branchId: { in: branchIds }, user: { active: true, role: UserRole.CUSTOMER } }, select: { userId: true } })
+    ]);
+    customerIds = [...new Set([...branchProjects.map(project => project.customerId), ...branchInvitations.map(invitation => invitation.userId)])];
+  }
   const customers = await prisma.user.findMany({
-    where: { active: true, role: UserRole.CUSTOMER },
+    where: { active: true, role: UserRole.CUSTOMER, ...(customerIds ? { id: { in: customerIds } } : {}) },
     select: { id: true, name: true, email: true, phone: true },
     orderBy: { name: "asc" }, take: 1000
   });
@@ -629,8 +1239,19 @@ app.post("/api/customer-invitations", authenticate, allow(...customerAdminRoles)
   const body = z.object({
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().email().max(254),
-    phone: z.string().trim().max(24).optional()
+    phone: z.string().trim().max(24).optional(),
+    branchId: z.string().uuid().optional()
   }).parse(req.body);
+  let invitationBranchId = body.branchId;
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const assignedBranches = await userBranchIds(req.user!);
+    if (!invitationBranchId && assignedBranches.length === 1) invitationBranchId = assignedBranches[0];
+    if (!invitationBranchId || !assignedBranches.includes(invitationBranchId)) return res.status(403).json({ error: { code: "BRANCH_SCOPE_REQUIRED", message: "Select a branch assigned to your account for this invitation." } });
+  } else if (invitationBranchId) {
+    if (!branchAdminRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ASSIGNMENT_RESTRICTED", message: "Only corporate branch administrators can assign an invitation to a branch." } });
+    const activeBranch = await prisma.branch.findFirst({ where: { id: invitationBranchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
+    if (!activeBranch) return res.status(400).json({ error: { code: "ACTIVE_BRANCH_REQUIRED", message: "Select an active branch." } });
+  }
   const email = body.email.toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing && (existing.active || existing.role !== UserRole.CUSTOMER)) return res.status(409).json({ error: { code: "CUSTOMER_EMAIL_ALREADY_REGISTERED", message: "This email already belongs to an active account." } });
@@ -643,9 +1264,9 @@ app.post("/api/customer-invitations", authenticate, allow(...customerAdminRoles)
       : await tx.user.create({ data: { name: body.name, email, phone: body.phone, passwordHash, role: UserRole.CUSTOMER, active: false } });
     if (existing) await tx.customerInvitation.updateMany({ where: { userId: customer.id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     const created = await tx.customerInvitation.create({
-      data: { userId: customer.id, invitedById: req.user!.id, email, tokenHash, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
+      data: { userId: customer.id, invitedById: req.user!.id, email, branchId: invitationBranchId, tokenHash, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
     });
-    await audit(tx, req.user!.id, "CUSTOMER_INVITATION_CREATED", "CustomerInvitation", created.id, { email, userId: customer.id, expiresAt: created.expiresAt.toISOString() });
+    await audit(tx, req.user!.id, "CUSTOMER_INVITATION_CREATED", "CustomerInvitation", created.id, { email, userId: customer.id, branchId: invitationBranchId, expiresAt: created.expiresAt.toISOString() });
     return { id: created.id, email: customer.email, name: customer.name, expiresAt: created.expiresAt };
   });
   const base = (process.env.PUBLIC_APP_URL || "").replace(/\/+$/, "");
@@ -681,12 +1302,26 @@ app.post("/api/public/customer-invitations/accept", invitationLimiter, asyncRout
 }));
 
 app.post("/api/projects", authenticate, allow(...customerAdminRoles), asyncRoute(async (req, res) => {
-  const body = z.object({ name: z.string().min(2).max(120), customerId: z.string().uuid(), location: z.string().max(180).optional(), description: z.string().max(2000).optional() }).parse(req.body);
+  const body = z.object({ name: z.string().min(2).max(120), customerId: z.string().uuid(), location: z.string().max(180).optional(), description: z.string().max(2000).optional(), branchId: z.string().uuid().optional() }).parse(req.body);
   const customer = await prisma.user.findFirst({ where: { id: body.customerId, role: UserRole.CUSTOMER, active: true }, select: { id: true } });
   if (!customer) return res.status(400).json({ error: { code: "ACTIVE_CUSTOMER_REQUIRED", message: "Select a customer who has activated their account." } });
+  let branchId = body.branchId;
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const assignedBranches = await userBranchIds(req.user!);
+    if (!branchId && assignedBranches.length === 1) branchId = assignedBranches[0];
+    if (!branchId || !assignedBranches.includes(branchId)) return res.status(403).json({ error: { code: "BRANCH_SCOPE_REQUIRED", message: "Select a branch assigned to your account." } });
+  } else if (branchId) {
+    if (!branchAdminRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ASSIGNMENT_RESTRICTED", message: "Only corporate branch administrators can assign a project to a branch." } });
+    const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
+    if (!branchRecord) return res.status(400).json({ error: { code: "ACTIVE_BRANCH_REQUIRED", message: "Select an active branch." } });
+  }
   const code = "SNR-" + new Date().getFullYear().toString().slice(-2) + "-" + randomUUID().slice(0, 6).toUpperCase();
   const project = await prisma.$transaction(async tx => {
-    const p = await tx.project.create({ data: { ...body, code, createdById: req.user!.id } });
+    const p = await tx.project.create({ data: { ...body, branchId, code, createdById: req.user!.id } });
+    if (branchId) {
+      const attribution = await tx.branchAttribution.create({ data: { branchId, sourceType: BranchAttributionSource.PROJECT, sourceId: p.id, assignedById: req.user!.id, notes: "Assigned during project creation." } });
+      await audit(tx, req.user!.id, "PROJECT_BRANCH_ATTRIBUTED", "Project", p.id, { branchId, attributionId: attribution.id });
+    }
     await tx.projectMember.create({ data: { projectId: p.id, userId: body.customerId, access: "VIEW" } });
     await tx.projectMember.create({ data: { projectId: p.id, userId: req.user!.id, access: "MANAGE" } });
     await audit(tx, req.user!.id, "PROJECT_CREATED", "Project", p.id, { code, customerId: body.customerId });
@@ -709,6 +1344,14 @@ app.post("/api/projects/:id/status", authenticate, allow(...staffRoles), asyncRo
 }));
 app.get("/api/projects/:id", authenticate, asyncRoute(async (req, res) => {
   if (!(await projectAccess(req.user!, routeParam(req, "id")))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  if (req.user!.role === UserRole.BRANCH_PARTNER) {
+    const project = await prisma.project.findUnique({
+      where: { id: routeParam(req, "id") },
+      select: { id: true, code: true, name: true, location: true, status: true, branchId: true, createdAt: true, updatedAt: true }
+    });
+    if (!project) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+    return res.json({ project });
+  }
   const project = await prisma.project.findUnique({ where: { id: routeParam(req, "id") }, include: { estimates: { where: req.user!.role === UserRole.CUSTOMER ? { status: { in: [EstimateStatus.SUBMITTED, EstimateStatus.APPROVED, EstimateStatus.SUPERSEDED, EstimateStatus.REJECTED] } } : undefined, orderBy: { version: "desc" }, include: { lines: true } }, commitments: true } });
   if (!project) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   return res.json({ project });
@@ -932,12 +1575,14 @@ async function buildProjectStatement(projectId: string, user: AuthUser) {
   };
 }
 app.get("/api/projects/:id/statement", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const statement = await buildProjectStatement(projectId, req.user!);
   return res.json({ statement, note: "The plan-based estimate is indicative, not a fixed-price commitment. Only posted ledger entries affect actual expenses and available funds." });
 }));
 app.get("/api/projects/:id/statement.csv", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const statement = await buildProjectStatement(projectId, req.user!);
@@ -973,6 +1618,7 @@ app.get("/api/projects/:id/statement.csv", authenticate, asyncRoute(async (req, 
 }));
 
 app.get("/api/projects/:id/ledger", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const [entries, commitments] = await Promise.all([
@@ -990,6 +1636,7 @@ const topUpRequestSchema = z.object({
   notes: z.string().trim().max(500).optional()
 });
 app.get("/api/projects/:id/top-ups", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const customer = req.user!.role === UserRole.CUSTOMER;
@@ -1101,6 +1748,7 @@ const purchaseOrderLineSchema = z.object({
   unitRate: z.number().nonnegative().max(1_000_000_000)
 });
 app.get("/api/projects/:id/purchase-orders", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const purchaseOrders = await prisma.purchaseOrder.findMany({ where: { projectId }, include: { vendor: true, lines: true, receipts: true }, orderBy: { createdAt: "desc" } });
@@ -1209,6 +1857,7 @@ app.post("/api/purchase-orders/:id/receipts", authenticate, allow(...staffRoles)
 }));
 
 app.get("/api/projects/:id/labour", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const records = await prisma.labourRecord.findMany({ where: { projectId }, orderBy: { workDate: "desc" } });
@@ -1281,8 +1930,9 @@ const inspectionCreateSchema = z.object({
 app.get("/api/projects/:id/inspections", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId, "VIEW"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const inspections = await prisma.projectInspection.findMany({
-    where: { projectId, ...(req.user!.role === UserRole.CUSTOMER ? { customerVisible: true } : {}) },
+    where: { projectId, ...(customerView ? { customerVisible: true } : {}) },
     orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }],
     include: { checks: { orderBy: { sequence: "asc" } }, createdBy: { select: { id: true, name: true } }, inspectedBy: { select: { id: true, name: true } } }
   });
@@ -1411,11 +2061,12 @@ const projectUpdateSchema = z.object({
 app.get("/api/projects/:id/updates", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const updates = await prisma.projectUpdate.findMany({
-    where: { projectId, ...(req.user!.role === UserRole.CUSTOMER ? { customerVisible: true } : {}) }, orderBy: { recordedAt: "desc" }, take: 100,
+    where: { projectId, ...(customerView ? { customerVisible: true } : {}) }, orderBy: { recordedAt: "desc" }, take: 100,
     include: {
       createdBy: { select: { id: true, name: true, role: true } },
-      documents: { where: { status: ProjectDocumentStatus.AVAILABLE, ...(req.user!.role === UserRole.CUSTOMER ? { customerVisible: true } : {}) }, select: { id: true, originalName: true, contentType: true, sizeBytes: true, customerVisible: true } }
+      documents: { where: { status: ProjectDocumentStatus.AVAILABLE, ...(customerView ? { customerVisible: true } : {}) }, select: { id: true, originalName: true, contentType: true, sizeBytes: true, customerVisible: true } }
     }
   });
   return res.json({ updates });
@@ -1558,13 +2209,16 @@ app.post("/api/reception/messages", authenticate, asyncRoute(async (req, res) =>
   }
 }));
 
-const leadRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SALES];
+const leadRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.SALES];
 const leadGlobalRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS];
 app.get("/api/leads", authenticate, asyncRoute(async (req, res) => {
   if (!leadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "LEAD_ACCESS_RESTRICTED", message: "Lead management is available to authorised sales and management users." } });
-  const where: Prisma.LeadWhereInput = leadGlobalRoles.includes(req.user!.role)
-    ? {}
-    : { OR: [{ assignedToId: req.user!.id }, { assignedToId: null }] };
+  let where: Prisma.LeadWhereInput;
+  if (leadGlobalRoles.includes(req.user!.role)) where = {};
+  else if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const branchIds = await userBranchIds(req.user!);
+    where = { branchId: { in: branchIds } };
+  } else where = { OR: [{ assignedToId: req.user!.id }, { assignedToId: null }] };
   const leads = await prisma.lead.findMany({
     where, orderBy: { createdAt: "desc" }, take: 100,
     include: { assignedTo: { select: { id: true, name: true, role: true } } }
@@ -1575,7 +2229,11 @@ app.patch("/api/leads/:id", authenticate, allow(...leadRoles), asyncRoute(async 
   const id = routeParam(req, "id");
   const current = await prisma.lead.findUnique({ where: { id } });
   if (!current) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
-  if (!leadGlobalRoles.includes(req.user!.role) && current.assignedToId && current.assignedToId !== req.user!.id) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "LEAD_READ_ONLY", message: "Branch partners have read-only access to branch enquiries." } });
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const branchIds = await userBranchIds(req.user!);
+    if (!current.branchId || !branchIds.includes(current.branchId)) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
+  } else if (!leadGlobalRoles.includes(req.user!.role) && current.assignedToId && current.assignedToId !== req.user!.id) return res.status(404).json({ error: { code: "LEAD_NOT_FOUND", message: "Enquiry was not found." } });
   const body = z.object({
     status: z.nativeEnum(LeadStatus).optional(),
     assignedToId: z.string().uuid().nullable().optional(),
@@ -1684,7 +2342,7 @@ app.get("/api/projects/:id/finance-queue", authenticate, asyncRoute(async (req, 
 app.get("/api/projects/:id/documents", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
-  const customer = req.user!.role === UserRole.CUSTOMER;
+  const customer = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const documents = await prisma.projectDocument.findMany({
     where: { projectId, status: ProjectDocumentStatus.AVAILABLE, ...(customer ? { customerVisible: true, OR: [{ projectUpdateId: null }, { projectUpdate: { is: { customerVisible: true } } }] } : {}) },
     select: { id: true, category: true, originalName: true, contentType: true, sizeBytes: true, description: true, customerVisible: true, createdAt: true, availableAt: true, uploadedBy: { select: { name: true } } },
@@ -1762,7 +2420,7 @@ app.post("/api/documents/:id/download-url", authenticate, asyncRoute(async (req,
   const document = await prisma.projectDocument.findUnique({ where: { id: routeParam(req, "id") }, include: { projectUpdate: { select: { customerVisible: true } } } });
   if (!document || document.status !== ProjectDocumentStatus.AVAILABLE) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
   if (!(await projectAccess(req.user!, document.projectId))) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
-  if (req.user!.role === UserRole.CUSTOMER && (!document.customerVisible || (document.projectUpdateId && !document.projectUpdate?.customerVisible))) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
+  if ((req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER) && (!document.customerVisible || (document.projectUpdateId && !document.projectUpdate?.customerVisible))) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
   const { client, bucket } = getPrivateObjectStore();
   const downloadUrl = await getSignedUrl(client, new GetObjectCommand({
     Bucket: bucket, Key: document.storageKey,
@@ -1785,7 +2443,8 @@ app.post("/api/documents/:id/customer-visibility", authenticate, allow(UserRole.
 }));
 
 
-const planningRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SITE_ENGINEER];
+const planningRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.SITE_ENGINEER];
+const projectMemberReadRoles: UserRole[] = [...planningRoles];
 const milestoneCreateSchema = z.object({
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().max(1200).optional(),
@@ -1821,10 +2480,19 @@ async function validateTaskAssignee(projectId: string, userId: string) {
   return membership ? assignee : null;
 }
 
-const projectManagerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER];
-app.get("/api/staff", authenticate, allow(...projectManagerRoles), asyncRoute(async (_req, res) => {
+const projectManagerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER];
+app.get("/api/staff", authenticate, allow(...projectManagerRoles), asyncRoute(async (req, res) => {
+  let branchUserIds: string[] | undefined;
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const branchIds = await userBranchIds(req.user!);
+    const memberships = await prisma.branchMembership.findMany({
+      where: { branchId: { in: branchIds }, status: BranchMembershipStatus.ACTIVE, user: { active: true, role: { not: UserRole.CUSTOMER } } },
+      select: { userId: true }
+    });
+    branchUserIds = [...new Set(memberships.map(item => item.userId))];
+  }
   const staff = await prisma.user.findMany({
-    where: { active: true, role: { not: UserRole.CUSTOMER } },
+    where: { active: true, role: { not: UserRole.CUSTOMER }, ...(branchUserIds ? { id: { in: branchUserIds } } : {}) },
     select: { id: true, name: true, role: true },
     orderBy: { name: "asc" }, take: 500
   });
@@ -1834,7 +2502,7 @@ app.get("/api/staff", authenticate, allow(...projectManagerRoles), asyncRoute(as
 app.get("/api/projects/:id/members", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
-  if (!planningRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "STAFF_DIRECTORY_RESTRICTED", message: "Only assigned project staff can view the project assignment list." } });
+  if (!projectMemberReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "STAFF_DIRECTORY_RESTRICTED", message: "Only assigned project staff can view the project assignment list." } });
   const [project, memberships] = await Promise.all([
     prisma.project.findUnique({ where: { id: projectId }, include: { createdBy: { select: { id: true, name: true, role: true, active: true } } } }),
     prisma.projectMember.findMany({ where: { projectId, user: { active: true, role: { not: UserRole.CUSTOMER } } }, include: { user: { select: { id: true, name: true, role: true } } } })
@@ -1863,7 +2531,7 @@ app.delete("/api/projects/:id/members/:userId", authenticate, allow(...projectMa
 app.get("/api/projects/:id/work-plan", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
-  const customer = req.user!.role === UserRole.CUSTOMER;
+  const customer = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const [milestones, tasks] = await Promise.all([
     prisma.projectMilestone.findMany({
       where: { projectId, ...(customer ? { customerVisible: true } : {}) },
@@ -2066,6 +2734,7 @@ const scopeChangeCreateSchema = z.object({
 });
 
 app.get("/api/projects/:id/scope-changes", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId, "VIEW"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const isCustomer = req.user!.role === UserRole.CUSTOMER;

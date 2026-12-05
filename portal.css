@@ -207,3 +207,28 @@
   .scheme-flexible-fields { grid-template-columns: 1fr; }
   .scheme-lines-heading { align-items: flex-start; flex-direction: column; }
 }
+
+
+.branch-toolbar{display:grid;grid-template-columns:minmax(220px,.7fr) 1.3fr;gap:16px;align-items:end;margin:16px 0 22px}
+.branch-toolbar label{display:block;margin-bottom:7px;font-weight:700}
+.branch-toolbar select{width:100%;min-height:42px;padding:10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+.branch-summary{padding:13px 15px;border:1px solid var(--line);border-radius:8px;background:#fff;line-height:1.6}
+.branch-admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}
+.branch-form{max-width:620px}
+.branch-record-list{display:grid;gap:10px}
+.branch-record{display:grid;grid-template-columns:1fr auto;gap:5px 12px;padding:13px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.branch-record p{grid-column:1/-1;margin:0;color:var(--muted);line-height:1.5}
+.branch-record .live-label{align-self:start}
+.branch-record button{grid-column:1/-1;justify-self:start;margin-top:5px}
+.branch-operations h4{margin:8px 0 12px}
+@media(max-width:760px){.branch-toolbar,.branch-admin-grid{grid-template-columns:1fr}.branch-record{grid-template-columns:1fr}.branch-record p{grid-column:auto}}
+
+.branch-exclusions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.branch-exclusions legend{padding:0 6px;font-weight:700}
+.branch-exclusions label{display:flex;align-items:center;gap:8px}
+.branch-exclusions input{width:auto;min-height:0}
+@media(max-width:760px){.branch-exclusions{grid-template-columns:1fr}}
+
+.branch-attribution-directory{margin:22px 0;padding:18px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.branch-attribution-directory .panel-head{margin-bottom:12px}
+.branch-attribution-directory .panel-head h4{margin:6px 0 0}

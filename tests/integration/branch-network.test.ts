@@ -127,6 +127,14 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal(preview.eligibleBase, "100000.00");
     assert.equal(preview.totalShare, "12500.00");
     assert.equal(preview.allocationValid, true);
+    const deductionPreviewResponse = await request("/api/branch-share-rules/" + rule.id + "/preview", adminToken, {
+      baseAmount: 100000, taxAmount: 5000, discountAmount: 2000, refundAmount: 1000,
+      passThroughExpenseAmount: 500, materialLabourCostAmount: 10000, financeChargeAmount: 100, referralRewardAmount: 400
+    });
+    assert.equal(deductionPreviewResponse.status, 200);
+    const deductionPreview = (await deductionPreviewResponse.json() as { preview: { eligibleBase: string; totalShare: string } }).preview;
+    assert.equal(deductionPreview.eligibleBase, "81000.00");
+    assert.equal(deductionPreview.totalShare, "10125.00");
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", adminToken, {})).status, 403);
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", directorToken, {})).status, 200);
     const overlappingRuleResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {

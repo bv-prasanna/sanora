@@ -52,6 +52,8 @@ test("branch portal controls are role-gated and partner views remain read-only",
   const js = await readFile(new URL("../portal.js", import.meta.url), "utf8");
   assert.ok(html.includes('id="branchOperations"'));
   assert.ok(html.includes('id="branchCreateForm"'));
+  assert.ok(html.includes('id="branchAttributionList"'));
+  assert.ok(portal.includes("/attributions"));
   assert.ok(html.includes('id="branchAgreementForm"'));
   assert.ok(html.includes('id="branchShareRuleForm"'));
   assert.ok(html.includes('id="branchShareCalculationBase"'));

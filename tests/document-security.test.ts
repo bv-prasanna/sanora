@@ -124,17 +124,13 @@ test("document signature checks cover legacy Word, spreadsheet and malformed Web
 
 test("ClamAV settings fall back to configured environment values", async () => {
   await withScanner("stream: OK\0", async port => {
-    const previousHost = process.env.CLAMAV_HOST;
-    const previousPort = process.env.CLAMAV_PORT;
     process.env.CLAMAV_HOST = "127.0.0.1";
     process.env.CLAMAV_PORT = String(port);
     try {
       await scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf");
     } finally {
-      if (previousHost === undefined) delete process.env.CLAMAV_HOST;
-      else process.env.CLAMAV_HOST = previousHost;
-      if (previousPort === undefined) delete process.env.CLAMAV_PORT;
-      else process.env.CLAMAV_PORT = previousPort;
+      delete process.env.CLAMAV_HOST;
+      delete process.env.CLAMAV_PORT;
     }
   });
 });

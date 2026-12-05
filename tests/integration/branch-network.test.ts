@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import bcrypt from "bcryptjs";
+import { PrismaClient, UserRole } from "@prisma/client";
+
+test("branch assignments isolate projects and partner access requires approved agreement", { skip: !process.env.DATABASE_URL }, async () => {
+  const oldEnv = process.env.NODE_ENV, oldSecret = process.env.JWT_SECRET;
+  process.env.NODE_ENV = "test";
+  process.env.JWT_SECRET = "sanora-branch-integration-secret-at-least-32-chars";
+  const prisma = new PrismaClient();
+  const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const password = "Branch-test-123!";
+  const passwordHash = await bcrypt.hash(password, 10);
+  const emails = ["admin", "director", "manager", "other", "partner", "customer"].map(role => role + "-" + suffix + "@sanora.test");
+  const ids: string[] = [], branchIds: string[] = [], projectIds: string[] = [];
+  let server: import("node:http").Server | undefined;
+  try {
+    const roles = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.BRANCH_MANAGER, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.CUSTOMER];
+    const users = await Promise.all(emails.map((email, i) => prisma.user.create({ data: { name: "Branch test " + i, email, passwordHash, role: roles[i]! } })));
+    ids.push(...users.map(user => user.id));
+    const [admin, director, manager, other, partner, customer] = users;
+    const { app } = await import("../../dist/src/server.js");
+    server = app.listen(0);
+    await new Promise<void>(resolve => server!.once("listening", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const base = "http://127.0.0.1:" + address.port;
+    const request = (path: string, token?: string, body?: unknown) => fetch(base + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+    const login = async (email: string) => {
+      const response = await request("/api/auth/login", undefined, { email, password });
+      assert.equal(response.status, 200);
+      return (await response.json() as { token: string }).token;
+    };
+    const [adminToken, directorToken, managerToken, otherToken, partnerToken] = await Promise.all(emails.slice(0, 5).map(login));
+    const createdBranch = await request("/api/branches", adminToken, { code: "B-" + suffix, name: "Bengaluru Branch", city: "Bengaluru", state: "Karnataka" });
+    assert.equal(createdBranch.status, 201);
+    const branch = (await createdBranch.json() as { branch: { id: string } }).branch;
+    branchIds.push(branch.id);
+    const otherBranchResponse = await request("/api/branches", adminToken, { code: "O-" + suffix, name: "Other Branch", city: "Mysuru", state: "Karnataka" });
+    assert.equal(otherBranchResponse.status, 201);
+    const otherBranch = (await otherBranchResponse.json() as { branch: { id: string } }).branch;
+    branchIds.push(otherBranch.id);
+    assert.equal((await request("/api/branches/" + branch.id + "/members", adminToken, { userId: manager!.id })).status, 201);
+    assert.equal((await request("/api/branches/" + otherBranch.id + "/members", adminToken, { userId: other!.id })).status, 201);
+
+    const agreementResponse = await request("/api/branches/" + branch.id + "/partner-agreements", adminToken, {
+      userId: partner!.id, startDate: new Date(Date.now() - 60_000).toISOString()
+    });
+    assert.equal(agreementResponse.status, 201);
+    const agreement = (await agreementResponse.json() as { agreement: { id: string } }).agreement;
+    const projectResponse = await request("/api/projects", adminToken, { name: "Branch scoped project", customerId: customer!.id, branchId: branch.id });
+    assert.equal(projectResponse.status, 201);
+    const project = (await projectResponse.json() as { project: { id: string } }).project;
+    projectIds.push(project.id);
+    assert.equal(await prisma.branchAttribution.count({ where: { sourceType: "PROJECT", sourceId: project.id } }), 1);
+    assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 404);
+    assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", adminToken, {})).status, 403);
+    assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", directorToken, {})).status, 200);
+    assert.equal((await request("/api/projects/" + project.id, managerToken)).status, 200);
+    assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 200);
+    assert.equal((await request("/api/projects/" + project.id, otherToken)).status, 404);
+    const managerList = await request("/api/projects", managerToken);
+    assert.deepEqual((await managerList.json() as { projects: Array<{ id: string }> }).projects.map(item => item.id), [project.id]);
+    assert.equal((await request("/api/customers", partnerToken)).status, 403);
+
+    const ruleResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
+      businessType: "CONSTRUCTION", rateBasisPoints: 1250, effectiveFrom: new Date(Date.now() - 60_000).toISOString()
+    });
+    assert.equal(ruleResponse.status, 201);
+    const rule = (await ruleResponse.json() as { rule: { id: string } }).rule;
+    assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", adminToken, {})).status, 403);
+    assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", directorToken, {})).status, 200);
+  } finally {
+    if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
+    if (projectIds.length) await prisma.project.deleteMany({ where: { id: { in: projectIds } } });
+    if (branchIds.length) await prisma.branch.deleteMany({ where: { id: { in: branchIds } } });
+    if (ids.length) {
+      await prisma.auditLog.deleteMany({ where: { actorId: { in: ids } } });
+      await prisma.notification.deleteMany({ where: { recipientId: { in: ids } } });
+      await prisma.user.deleteMany({ where: { id: { in: ids } } });
+    }
+    await prisma.$disconnect();
+    if (oldEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldEnv;
+    if (oldSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = oldSecret;
+  }
+});

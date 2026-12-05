@@ -27,7 +27,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sanora?schema=public
       JWT_SECRET: sanora-ci-integration-secret-at-least-32-characters
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 20

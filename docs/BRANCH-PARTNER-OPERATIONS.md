@@ -1,0 +1,56 @@
+# Sanora Spaces — Branch & Partner Operations
+
+**Status:** Backend foundation implemented; profit-share accrual and settlement remain out of scope for this increment.
+
+## Operating principles
+- A branch is a first-class operating unit with a unique code, location and active/inactive lifecycle.
+- Branch membership is explicit and revocable. Branch Manager and Branch Partner roles do not imply access to every branch.
+- Branch Managers can access and manage projects and leads assigned to their active branch memberships.
+- Branch Partners receive read-only project and lead visibility only when they have both an active branch membership and an approved, currently effective agreement.
+- Corporate Super Admin, Director and Corporate Operations roles administer branch setup and attribution.
+- No branch joining deposit, franchise deposit or refundable deposit is collected or modelled.
+- A share rule is a draft until a different Super Admin or Director approves it. Self-approval is blocked.
+- Attribution is recorded and unique by source type/source ID. Reassignment is deliberately not supported by the initial workflow; it requires a future controlled, audited reassignment process.
+
+## Data model
+- Branch: code, name, address/locality/city/state/country and status.
+- BranchMembership: branch/user assignment with active/inactive state.
+- BranchPartnerAgreement: partner, branch, effective dates, agreement reference, draft/active/suspended/terminated status, creator and independent reviewer.
+- BranchShareRule: branch, PROPERTY or CONSTRUCTION basis, rate in basis points, effective dates and independent approval.
+- BranchAttribution: immutable lead/project source attribution and assigning actor.
+- Project.branchId and Lead.branchId: branch ownership for operational scoping.
+
+## Main API workflows
+| Workflow | Endpoint | Access |
+|---|---|---|
+| List active branches | GET /api/branches | Corporate read roles; branch users see their assigned branches |
+| Branch detail | GET /api/branches/:id | Corporate read roles or assigned branch users |
+| Create/update branch | POST /api/branches, PATCH /api/branches/:id | Super Admin, Director, Corporate Operations |
+| Assign branch member | POST /api/branches/:id/members | Super Admin, Director, Corporate Operations |
+| Draft partner agreement | POST /api/branches/:id/partner-agreements | Corporate branch administrators |
+| Approve partner agreement | POST /api/branch-partner-agreements/:id/approve | Different Super Admin or Director |
+| Draft share rule | POST /api/branches/:id/share-rules | Corporate branch administrators |
+| Approve share rule | POST /api/branch-share-rules/:id/approve | Different Super Admin or Director |
+| Attribute project or lead | POST /api/projects/:id/branch-attribution, POST /api/leads/:id/branch-attribution | Corporate branch administrators |
+| Read branch agreements/rules | GET /api/branches/:id/partner-agreements, GET /api/branches/:id/share-rules | Scoped branch/corporate roles |
+
+## Security and financial controls
+- Every endpoint is authenticated; corporate mutation routes use explicit role allowlists.
+- Project and lead list queries are branch-filtered for branch roles.
+- Branch Manager project creation requires an active assigned branch; non-corporate users cannot submit an arbitrary branch ID.
+- Branch Partner project access checks both membership and agreement dates/status; partner customer-list access is denied.
+- Branch Partner lead updates are denied; branch partner views are read-only.
+- Agreement and share-rule approvals enforce maker-checker and overlap checks.
+- Attribution and changes are audited.
+- Rates use integer basis points (0–10,000), avoiding floating-point share arithmetic.
+
+## Not yet delivered
+1. Share accrual generation from approved construction/property financial events.
+2. Separate property and construction referral programmes, eligibility, clawbacks and settlement.
+3. Branch share payout, monthly reconciliation, period lock and settlement evidence.
+4. Controlled reassignment with dual approval and attribution history.
+5. Branch-specific dashboards, export reports and complete portal UI.
+6. Concurrency/serializable approval tests, exhaustive role matrix and browser E2E.
+7. Legal/accounting review of each partner agreement and share basis before any payout.
+
+Do not calculate or pay branch shares from this setup alone. Approved share rules are configuration only until accrual, reconciliation and settlement are implemented and signed off.

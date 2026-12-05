@@ -1160,6 +1160,13 @@ app.get("/api/projects", authenticate, asyncRoute(async (req, res) => {
     const branchIds = await userBranchIds(req.user!);
     where = { branchId: { in: branchIds } };
   } else where = { OR: [{ createdById: req.user!.id }, { members: { some: { userId: req.user!.id } } }] };
+  if (req.user!.role === UserRole.BRANCH_PARTNER) {
+    const projects = await prisma.project.findMany({
+      where, orderBy: { updatedAt: "desc" },
+      select: { id: true, code: true, name: true, location: true, status: true, branchId: true, createdAt: true, updatedAt: true }
+    });
+    return res.json({ projects });
+  }
   const projects = await prisma.project.findMany({ where, orderBy: { updatedAt: "desc" }, include: { estimates: { where: req.user!.role === UserRole.CUSTOMER ? { status: { in: [EstimateStatus.SUBMITTED, EstimateStatus.APPROVED, EstimateStatus.SUPERSEDED, EstimateStatus.REJECTED] } } : undefined, orderBy: { version: "desc" }, take: 1, include: { lines: true } } } });
   return res.json({ projects });
 }));
@@ -1292,6 +1299,14 @@ app.post("/api/projects/:id/status", authenticate, allow(...staffRoles), asyncRo
 }));
 app.get("/api/projects/:id", authenticate, asyncRoute(async (req, res) => {
   if (!(await projectAccess(req.user!, routeParam(req, "id")))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  if (req.user!.role === UserRole.BRANCH_PARTNER) {
+    const project = await prisma.project.findUnique({
+      where: { id: routeParam(req, "id") },
+      select: { id: true, code: true, name: true, location: true, status: true, branchId: true, createdAt: true, updatedAt: true }
+    });
+    if (!project) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+    return res.json({ project });
+  }
   const project = await prisma.project.findUnique({ where: { id: routeParam(req, "id") }, include: { estimates: { where: req.user!.role === UserRole.CUSTOMER ? { status: { in: [EstimateStatus.SUBMITTED, EstimateStatus.APPROVED, EstimateStatus.SUPERSEDED, EstimateStatus.REJECTED] } } : undefined, orderBy: { version: "desc" }, include: { lines: true } }, commitments: true } });
   if (!project) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   return res.json({ project });
@@ -1515,12 +1530,14 @@ async function buildProjectStatement(projectId: string, user: AuthUser) {
   };
 }
 app.get("/api/projects/:id/statement", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const statement = await buildProjectStatement(projectId, req.user!);
   return res.json({ statement, note: "The plan-based estimate is indicative, not a fixed-price commitment. Only posted ledger entries affect actual expenses and available funds." });
 }));
 app.get("/api/projects/:id/statement.csv", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const statement = await buildProjectStatement(projectId, req.user!);
@@ -1556,6 +1573,7 @@ app.get("/api/projects/:id/statement.csv", authenticate, asyncRoute(async (req, 
 }));
 
 app.get("/api/projects/:id/ledger", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const [entries, commitments] = await Promise.all([
@@ -1573,6 +1591,7 @@ const topUpRequestSchema = z.object({
   notes: z.string().trim().max(500).optional()
 });
 app.get("/api/projects/:id/top-ups", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const customer = req.user!.role === UserRole.CUSTOMER;
@@ -1684,6 +1703,7 @@ const purchaseOrderLineSchema = z.object({
   unitRate: z.number().nonnegative().max(1_000_000_000)
 });
 app.get("/api/projects/:id/purchase-orders", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const purchaseOrders = await prisma.purchaseOrder.findMany({ where: { projectId }, include: { vendor: true, lines: true, receipts: true }, orderBy: { createdAt: "desc" } });
@@ -1792,6 +1812,7 @@ app.post("/api/purchase-orders/:id/receipts", authenticate, allow(...staffRoles)
 }));
 
 app.get("/api/projects/:id/labour", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const records = await prisma.labourRecord.findMany({ where: { projectId }, orderBy: { workDate: "desc" } });
@@ -1994,11 +2015,12 @@ const projectUpdateSchema = z.object({
 app.get("/api/projects/:id/updates", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
+  const customerView = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const updates = await prisma.projectUpdate.findMany({
-    where: { projectId, ...(req.user!.role === UserRole.CUSTOMER ? { customerVisible: true } : {}) }, orderBy: { recordedAt: "desc" }, take: 100,
+    where: { projectId, ...(customerView ? { customerVisible: true } : {}) }, orderBy: { recordedAt: "desc" }, take: 100,
     include: {
       createdBy: { select: { id: true, name: true, role: true } },
-      documents: { where: { status: ProjectDocumentStatus.AVAILABLE, ...(req.user!.role === UserRole.CUSTOMER ? { customerVisible: true } : {}) }, select: { id: true, originalName: true, contentType: true, sizeBytes: true, customerVisible: true } }
+      documents: { where: { status: ProjectDocumentStatus.AVAILABLE, ...(customerView ? { customerVisible: true } : {}) }, select: { id: true, originalName: true, contentType: true, sizeBytes: true, customerVisible: true } }
     }
   });
   return res.json({ updates });
@@ -2141,13 +2163,13 @@ app.post("/api/reception/messages", authenticate, asyncRoute(async (req, res) =>
   }
 }));
 
-const leadRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SALES];
+const leadRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.SALES];
 const leadGlobalRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS];
 app.get("/api/leads", authenticate, asyncRoute(async (req, res) => {
   if (!leadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "LEAD_ACCESS_RESTRICTED", message: "Lead management is available to authorised sales and management users." } });
   let where: Prisma.LeadWhereInput;
   if (leadGlobalRoles.includes(req.user!.role)) where = {};
-  else if (req.user!.role === UserRole.BRANCH_MANAGER || req.user!.role === UserRole.BRANCH_PARTNER) {
+  else if (req.user!.role === UserRole.BRANCH_MANAGER) {
     const branchIds = await userBranchIds(req.user!);
     where = { branchId: { in: branchIds } };
   } else where = { OR: [{ assignedToId: req.user!.id }, { assignedToId: null }] };
@@ -2274,7 +2296,7 @@ app.get("/api/projects/:id/finance-queue", authenticate, asyncRoute(async (req, 
 app.get("/api/projects/:id/documents", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
-  const customer = req.user!.role === UserRole.CUSTOMER;
+  const customer = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const documents = await prisma.projectDocument.findMany({
     where: { projectId, status: ProjectDocumentStatus.AVAILABLE, ...(customer ? { customerVisible: true, OR: [{ projectUpdateId: null }, { projectUpdate: { is: { customerVisible: true } } }] } : {}) },
     select: { id: true, category: true, originalName: true, contentType: true, sizeBytes: true, description: true, customerVisible: true, createdAt: true, availableAt: true, uploadedBy: { select: { name: true } } },
@@ -2352,7 +2374,7 @@ app.post("/api/documents/:id/download-url", authenticate, asyncRoute(async (req,
   const document = await prisma.projectDocument.findUnique({ where: { id: routeParam(req, "id") }, include: { projectUpdate: { select: { customerVisible: true } } } });
   if (!document || document.status !== ProjectDocumentStatus.AVAILABLE) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
   if (!(await projectAccess(req.user!, document.projectId))) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
-  if (req.user!.role === UserRole.CUSTOMER && (!document.customerVisible || (document.projectUpdateId && !document.projectUpdate?.customerVisible))) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
+  if ((req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER) && (!document.customerVisible || (document.projectUpdateId && !document.projectUpdate?.customerVisible))) return res.status(404).json({ error: { code: "DOCUMENT_NOT_FOUND", message: "Document was not found." } });
   const { client, bucket } = getPrivateObjectStore();
   const downloadUrl = await getSignedUrl(client, new GetObjectCommand({
     Bucket: bucket, Key: document.storageKey,
@@ -2376,7 +2398,7 @@ app.post("/api/documents/:id/customer-visibility", authenticate, allow(UserRole.
 
 
 const planningRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.SITE_ENGINEER];
-const projectMemberReadRoles: UserRole[] = [...planningRoles, UserRole.BRANCH_PARTNER];
+const projectMemberReadRoles: UserRole[] = [...planningRoles];
 const milestoneCreateSchema = z.object({
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().max(1200).optional(),
@@ -2666,6 +2688,7 @@ const scopeChangeCreateSchema = z.object({
 });
 
 app.get("/api/projects/:id/scope-changes", authenticate, asyncRoute(async (req, res) => {
+  if (req.user!.role === UserRole.BRANCH_PARTNER) return res.status(403).json({ error: { code: "PARTNER_FINANCIAL_ACCESS_RESTRICTED", message: "Branch partners do not have access to customer-sensitive financial or operational records." } });
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId, "VIEW"))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
   const isCustomer = req.user!.role === UserRole.CUSTOMER;

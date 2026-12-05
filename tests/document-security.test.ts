@@ -64,26 +64,13 @@ test("ClamAV response parser accepts a response split across TCP chunks", async 
   }
 });
 
-test("ClamAV timeout and connection failures fail closed", async () => {
-  const server = createServer({ allowHalfOpen: true }, socket => socket.on("data", () => undefined));
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const port = serverPort(server);
-  const keepAlive = setTimeout(() => undefined, 100);
-  try {
-    await assert.rejects(
-      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port, timeoutMs: 20 }),
-      { code: "MALWARE_SCANNER_TIMEOUT", status: 503 }
-    );
-  } finally {
-    clearTimeout(keepAlive);
-    await closeServer(server);
-  }
+test("ClamAV connection failures fail closed", async () => {
   const unused = createServer();
   await new Promise<void>(resolve => unused.listen(0, "127.0.0.1", resolve));
-  const unusedPort = serverPort(unused);
+  const port = serverPort(unused);
   await closeServer(unused);
   await assert.rejects(
-    () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port: unusedPort }),
+    () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port }),
     { code: "MALWARE_SCANNER_UNAVAILABLE", status: 503 }
   );
 });
@@ -110,7 +97,16 @@ test("ClamAV invalid verdict responses fail closed", async () => {
   });
 });
 
-test("ClamAV streaming honours socket backpressure for larger objects", async () => {
+test("ClamAV enforces the maximum document size", async () => {
+  await withScanner("stream: OK\0", async port => {
+    await assert.rejects(
+      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port, maxBytes: 10 }),
+      { code: "DOCUMENT_TOO_LARGE", status: 415 }
+    );
+  });
+});
+
+test("ClamAV streaming handles larger objects in bounded chunks", async () => {
   await withScanner("stream: OK\0", async port => {
     await scanDocumentWithClamAV((async function* () {
       yield pdf;

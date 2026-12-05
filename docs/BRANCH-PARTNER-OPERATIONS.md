@@ -5,8 +5,8 @@
 ## Operating principles
 - A branch is a first-class operating unit with a unique code, location and active/inactive lifecycle.
 - Branch membership is explicit and revocable. Branch Manager and Branch Partner roles do not imply access to every branch.
-- Branch Managers can access and manage projects and leads assigned to their active branch memberships.
-- Branch Partners receive read-only project and lead visibility only when they have both an active branch membership and an approved, currently effective agreement.
+- Branch Managers can access and manage projects and leads assigned to their active branch memberships, invite customers into an assigned branch, and view only branch-assigned customers and staff.
+- Branch Partners receive read-only project and lead visibility only when they have both an active branch membership and an approved, currently effective agreement. Suspended or terminated agreements immediately remove branch access.
 - Corporate Super Admin, Director and Corporate Operations roles administer branch setup and attribution.
 - No branch joining deposit, franchise deposit or refundable deposit is collected or modelled.
 - A share rule is a draft until a different Super Admin or Director approves it. Self-approval is blocked.
@@ -27,10 +27,13 @@
 | Branch detail | GET /api/branches/:id | Corporate read roles or assigned branch users |
 | Create/update branch | POST /api/branches, PATCH /api/branches/:id | Super Admin, Director, Corporate Operations |
 | Assign branch member | POST /api/branches/:id/members | Super Admin, Director, Corporate Operations |
+| Revoke branch member | DELETE /api/branches/:id/members/:userId | Super Admin, Director, Corporate Operations |
 | Draft partner agreement | POST /api/branches/:id/partner-agreements | Corporate branch administrators |
 | Approve partner agreement | POST /api/branch-partner-agreements/:id/approve | Different Super Admin or Director |
+| Suspend/terminate agreement | POST /api/branch-partner-agreements/:id/suspend, POST /api/branch-partner-agreements/:id/terminate | Super Admin or Director; creator cannot self-terminate |
 | Draft share rule | POST /api/branches/:id/share-rules | Corporate branch administrators |
 | Approve share rule | POST /api/branch-share-rules/:id/approve | Different Super Admin or Director |
+| Retire share rule | POST /api/branch-share-rules/:id/retire | Super Admin or Director; creator cannot self-retire |
 | Attribute project or lead | POST /api/projects/:id/branch-attribution, POST /api/leads/:id/branch-attribution | Corporate branch administrators |
 | Read branch agreements/rules | GET /api/branches/:id/partner-agreements, GET /api/branches/:id/share-rules | Scoped branch/corporate roles |
 
@@ -50,7 +53,7 @@
 3. Branch share payout, monthly reconciliation, period lock and settlement evidence.
 4. Controlled reassignment with dual approval and attribution history.
 5. Branch-specific dashboards, export reports, lead attribution UI and complete operational reporting.
-6. Concurrency/serializable approval tests, exhaustive role matrix, agreement suspension/termination UI and browser E2E.
+6. Concurrency/serializable approval tests, exhaustive role matrix, branch member administration edge cases and browser E2E.
 7. Legal/accounting review of each partner agreement and share basis before any payout.
 
 Do not calculate or pay branch shares from this setup alone. Approved share rules are configuration only until accrual, reconciliation and settlement are implemented and signed off.

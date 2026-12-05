@@ -115,8 +115,10 @@ model User {
   branchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementUser")
   createdBranchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementCreator")
   reviewedBranchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementReviewer")
+  statusChangedBranchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementStatusChanger")
   createdBranchShareRules BranchShareRule[] @relation("BranchShareRuleCreator")
   approvedBranchShareRules BranchShareRule[] @relation("BranchShareRuleApprover")
+  retiredBranchShareRules BranchShareRule[] @relation("BranchShareRuleRetirer")
   branchAttributions BranchAttribution[]
 }
 
@@ -213,12 +215,16 @@ model BranchPartnerAgreement {
   createdById        String
   reviewedById       String?
   reviewedAt         DateTime?
+  statusChangedById  String?
+  statusChangedAt    DateTime?
+  statusReason       String?
   createdAt          DateTime                      @default(now())
   updatedAt          DateTime                      @updatedAt
   branch             Branch                        @relation(fields: [branchId], references: [id], onDelete: Cascade)
   partner            User                          @relation("BranchPartnerAgreementUser", fields: [userId], references: [id])
   createdBy          User                          @relation("BranchPartnerAgreementCreator", fields: [createdById], references: [id])
   reviewedBy         User?                         @relation("BranchPartnerAgreementReviewer", fields: [reviewedById], references: [id])
+  statusChangedBy    User?                         @relation("BranchPartnerAgreementStatusChanger", fields: [statusChangedById], references: [id])
   @@index([branchId, status, startDate])
   @@index([userId, status, startDate])
 }
@@ -235,11 +241,15 @@ model BranchShareRule {
   createdById      String
   approvedById     String?
   approvedAt       DateTime?
+  retiredById      String?
+  retiredAt        DateTime?
+  retirementReason String?
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
   branch           Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
   createdBy        User                  @relation("BranchShareRuleCreator", fields: [createdById], references: [id])
   approvedBy       User?                 @relation("BranchShareRuleApprover", fields: [approvedById], references: [id])
+  retiredBy        User?                 @relation("BranchShareRuleRetirer", fields: [retiredById], references: [id])
   @@index([branchId, businessType, status, effectiveFrom])
 }
 

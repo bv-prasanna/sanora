@@ -110,6 +110,18 @@ model User {
   reviewedPropertyOfferings PropertyOffering[] @relation("PropertyOfferingReviewer")
   createdPropertySchemes PropertyScheme[] @relation("PropertySchemeCreator")
   reviewedPropertySchemes PropertyScheme[] @relation("PropertySchemeReviewer")
+  sessions AuthSession[]
+}
+
+model AuthSession {
+  id        String    @id
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
 }
 
 model Project {

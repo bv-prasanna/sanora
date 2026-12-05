@@ -1313,6 +1313,30 @@
         });
         card.append(approve);
       }
+      const lifecyclePath = kind === "agreement" ? "/branch-partner-agreements/" + encodeURIComponent(record.id) : "/branch-share-rules/" + encodeURIComponent(record.id);
+      const canSuspend = kind === "agreement" && record.status === "ACTIVE";
+      const canTerminate = kind === "agreement" && ["ACTIVE", "SUSPENDED"].includes(record.status);
+      const canRetire = kind === "rule" && record.status === "APPROVED";
+      if (isBranchAdmin() && (canSuspend || canTerminate || canRetire) && record.createdBy?.id !== currentUser?.id) {
+        const reason = window.document.createElement("input"); reason.type = "text"; reason.minLength = 10; reason.maxLength = 1000; reason.placeholder = "Reason (at least 10 characters)"; reason.setAttribute("aria-label", "Reason for changing " + kind + " status");
+        card.append(reason);
+        for (const action of [
+          ...(canSuspend ? [{ label: "Suspend", suffix: "/suspend" }] : []),
+          ...(canTerminate ? [{ label: "Terminate", suffix: "/terminate" }] : []),
+          ...(canRetire ? [{ label: "Retire rule", suffix: "/retire" }] : [])
+        ]) {
+          const button = window.document.createElement("button"); button.type = "button"; button.className = "secondary-action"; button.textContent = action.label;
+          button.addEventListener("click", async () => {
+            if (reason.value.trim().length < 10) return message("#branchMessage", "Enter a reason of at least 10 characters.", "error");
+            button.disabled = true;
+            try {
+              await api(lifecyclePath + action.suffix, { method: "POST", body: JSON.stringify({ reason: reason.value.trim() }) });
+              message("#branchMessage", action.label + " completed.", "info"); await loadBranchDetail();
+            } catch (error) { message("#branchMessage", error.message, "error"); button.disabled = false; }
+          });
+          card.append(button);
+        }
+      }
       container.append(card);
     });
   }
@@ -1323,13 +1347,35 @@
       setText("#branchSummary", "No branch selected.");
       return;
     }
-    const [detail, agreements, rules] = await Promise.all([
+    const [detail, memberships, agreements, rules] = await Promise.all([
       api("/branches/" + encodeURIComponent(activeBranchId)),
+      api("/branches/" + encodeURIComponent(activeBranchId) + "/members"),
       api("/branches/" + encodeURIComponent(activeBranchId) + "/partner-agreements"),
       api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules")
     ]);
     const b = detail.branch;
     setText("#branchSummary", b.name + " · " + b.city + ", " + b.state + " · " + b._count.projects + " projects · " + b._count.memberships + " members");
+    const memberContainer = $("#branchMemberList"); memberContainer.replaceChildren();
+    if (!memberships.memberships?.length) empty(memberContainer, "No branch members are assigned.");
+    else memberships.memberships.forEach(item => {
+      const card = window.document.createElement("article"); card.className = "branch-record";
+      const heading = window.document.createElement("b"); heading.textContent = item.user.name;
+      const status = window.document.createElement("span"); status.className = "live-label"; status.textContent = titleCase(item.status);
+      const detailText = window.document.createElement("p"); detailText.textContent = item.user.email + " · " + titleCase(item.user.role);
+      card.append(heading, status, detailText);
+      if (isBranchAdmin() && item.status === "ACTIVE" && item.user.id !== currentUser?.id) {
+        const revoke = window.document.createElement("button"); revoke.type = "button"; revoke.className = "secondary-action"; revoke.textContent = "Revoke membership";
+        revoke.addEventListener("click", async () => {
+          revoke.disabled = true;
+          try {
+            await api("/branches/" + encodeURIComponent(activeBranchId) + "/members/" + encodeURIComponent(item.user.id), { method: "DELETE" });
+            message("#branchMessage", "Branch membership revoked.", "info"); await loadBranchDetail();
+          } catch (error) { message("#branchMessage", error.message, "error"); revoke.disabled = false; }
+        });
+        card.append(revoke);
+      }
+      memberContainer.append(card);
+    });
     renderBranchRecords($("#branchAgreementList"), agreements.agreements, "agreement");
     renderBranchRecords($("#branchShareRuleList"), rules.rules, "rule");
   }

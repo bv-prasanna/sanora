@@ -87,9 +87,9 @@ export async function scanDocumentWithClamAV(
     socket.on("error", () => fail(serviceUnavailable("Malware scanner is unavailable. Document upload is blocked.", "MALWARE_SCANNER_UNAVAILABLE")));
     const completeResponse = () => {
       if (settled) return;
-      if (/FOUND\\b/.test(response)) {
+      if (/FOUND\b/.test(response)) {
         fail(Object.assign(new Error("The uploaded document was identified as malicious and has been quarantined."), { status: 422, code: "MALWARE_DETECTED" }));
-      } else if (/stream:\\s*OK\\b/.test(response)) {
+      } else if (/stream:\s*OK\b/.test(response)) {
         settled = true;
         socket.destroy();
         resolve();
@@ -99,7 +99,7 @@ export async function scanDocumentWithClamAV(
     };
     socket.on("data", data => {
       response += data.toString("utf8");
-      if (response.includes("\\0")) completeResponse();
+      if (response.includes("\0")) completeResponse();
     });
     socket.on("end", completeResponse);
     socket.on("connect", async () => {

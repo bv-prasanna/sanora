@@ -2485,7 +2485,7 @@ app.delete("/api/projects/:id/members/:userId", authenticate, allow(...projectMa
 app.get("/api/projects/:id/work-plan", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
-  const customer = req.user!.role === UserRole.CUSTOMER;
+  const customer = req.user!.role === UserRole.CUSTOMER || req.user!.role === UserRole.BRANCH_PARTNER;
   const [milestones, tasks] = await Promise.all([
     prisma.projectMilestone.findMany({
       where: { projectId, ...(customer ? { customerVisible: true } : {}) },

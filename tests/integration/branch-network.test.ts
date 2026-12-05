@@ -111,9 +111,27 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal(overlappingRuleResponse.status, 201);
     const overlappingRule = (await overlappingRuleResponse.json() as { rule: { id: string } }).rule;
     assert.equal((await request("/api/branch-share-rules/" + overlappingRule.id + "/approve", directorToken, {})).status, 409);
+    const propertyRuleAResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
+      businessType: "PROPERTY", rateBasisPoints: 500, effectiveFrom: new Date(Date.now() - 60_000).toISOString()
+    });
+    const propertyRuleBResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {
+      businessType: "PROPERTY", rateBasisPoints: 750, effectiveFrom: new Date(Date.now() - 60_000).toISOString()
+    });
+    assert.equal(propertyRuleAResponse.status, 201);
+    assert.equal(propertyRuleBResponse.status, 201);
+    const propertyRuleA = (await propertyRuleAResponse.json() as { rule: { id: string } }).rule;
+    const propertyRuleB = (await propertyRuleBResponse.json() as { rule: { id: string } }).rule;
+    const concurrentApprovals = await Promise.all([
+      request("/api/branch-share-rules/" + propertyRuleA.id + "/approve", directorToken, {}),
+      request("/api/branch-share-rules/" + propertyRuleB.id + "/approve", directorToken, {})
+    ]);
+    const concurrentStatuses = concurrentApprovals.map(response => response.status).sort((a, b) => a - b);
+    assert.deepEqual(concurrentStatuses, [200, 409]);
+    const propertyWinner = concurrentStatuses[0] === 200 ? propertyRuleA : propertyRuleB;
     const visibleRules = await request("/api/branches/" + branch.id + "/share-rules", managerToken);
-    assert.equal((await visibleRules.json() as { rules: unknown[] }).rules.length, 1);
+    assert.equal((await visibleRules.json() as { rules: unknown[] }).rules.length, 2);
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/retire", directorToken, { reason: "Updated commercial arrangement" })).status, 200);
+    assert.equal((await request("/api/branch-share-rules/" + propertyWinner.id + "/retire", directorToken, { reason: "Replacing prior property rule" })).status, 200);
     const rulesAfterRetirement = await request("/api/branches/" + branch.id + "/share-rules", managerToken);
     assert.equal((await rulesAfterRetirement.json() as { rules: unknown[] }).rules.length, 0);
 

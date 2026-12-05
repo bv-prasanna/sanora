@@ -69,3 +69,16 @@ Do not publish a single overall completion percentage until each BRD acceptance 
 6. Add real-browser E2E for public enquiry, customer activation, staff login, property catalogue/scheme visibility, customer portal and responsive navigation.
 7. Close email/WhatsApp delivery webhooks, retries, dead-letter handling and production observability.
 8. Validate mobile PWA behaviour on physical Android/iOS devices and decide/build native Android/iOS separately; do not describe the PWA as a native app.
+
+
+## SRS and security evidence update — 2026-12-05
+
+The standalone system requirements specification is maintained in [SRS.md](./SRS.md). Security controls and release blockers are maintained separately in [SECURITY-REVIEW-AND-HARDENING.md](./SECURITY-REVIEW-AND-HARDENING.md), with the current delivery snapshot and 98% acceptance roadmap in [DEVELOPMENT-STATUS-2026-12-05.md](./DEVELOPMENT-STATUS-2026-12-05.md).
+
+Additional source evidence reviewed for this update:
+- JWT verification restricts HS256 and validates issuer/audience and subject; production requires explicit TRUST_PROXY_HOPS and CORS_ORIGIN; placeholder/short JWT secrets are rejected.
+- Correlation IDs are bounded/validated and API responses are marked private/no-store.
+- Login and public-enquiry routes have dedicated rate limiters in addition to the global API limiter.
+- Document scanning checks file signatures and streams content to ClamAV; scanner absence, timeout or invalid response blocks upload. Production still needs a deployed/monitored scanner service and verified storage controls.
+- The customer portal stores its bearer token in sessionStorage and sends it in the Authorization header. This is shorter-lived than localStorage persistence but remains JavaScript-readable; secure HttpOnly session cookies, revocation and CSRF design remain release work.
+- CodeQL workflow configuration exists; a clean security scan result and required branch-protection enforcement must be verified from GitHub settings and workflow evidence.

@@ -71,14 +71,15 @@ export async function scanDocumentWithClamAV(
     let response = "";
     let totalBytes = 0;
     let settled = false;
+    let timeout: ReturnType<typeof setTimeout>;
     const fail = (error: Error) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeout);
       socket.destroy();
       reject(error);
     };
-    socket.setTimeout(timeoutMs);
-    socket.on("timeout", () => fail(serviceUnavailable("Malware scanner timed out. Document upload is blocked.", "MALWARE_SCANNER_TIMEOUT")));
+    timeout = setTimeout(() => fail(serviceUnavailable("Malware scanner timed out. Document upload is blocked.", "MALWARE_SCANNER_TIMEOUT")), timeoutMs);
     socket.on("error", () => fail(serviceUnavailable("Malware scanner is unavailable. Document upload is blocked.", "MALWARE_SCANNER_UNAVAILABLE")));
     const completeResponse = () => {
       if (settled) return;
@@ -86,6 +87,7 @@ export async function scanDocumentWithClamAV(
         fail(Object.assign(new Error("The uploaded document was identified as malicious and has been quarantined."), { status: 422, code: "MALWARE_DETECTED" }));
       } else if (/stream:\s*OK|^OK$/i.test(response)) {
         settled = true;
+        clearTimeout(timeout);
         socket.destroy();
         resolve();
       } else {

@@ -76,12 +76,27 @@ test("database-backed API covers login, project access and scope-change consent/
       headers: { "Content-Type": "application/json", ...(init.headers || {}) }
     });
 
+    const anonymousCorrelation = await request("/api/projects", {
+      headers: { "X-Correlation-ID": "security-test-001" }
+    });
+    assert.equal(anonymousCorrelation.status, 401);
+    assert.equal(anonymousCorrelation.headers.get("x-correlation-id"), "security-test-001");
+    const anonymousBody = await anonymousCorrelation.json() as { error: { code: string }; correlationId: string };
+    assert.equal(anonymousBody.error.code, "UNAUTHORIZED");
+    assert.equal(anonymousBody.correlationId, "security-test-001");
+
     const staffLogin = await request("/api/auth/login", {
       method: "POST", body: JSON.stringify({ email: staffEmail, password })
     });
     assert.equal(staffLogin.status, 200);
+    assert.ok(staffLogin.headers.get("x-correlation-id"));
     const staffSession = await staffLogin.json() as { token: string };
     assert.ok(staffSession.token);
+    const jwtPayload = JSON.parse(Buffer.from(staffSession.token.split(".")[1], "base64url").toString("utf8")) as { sub: string; iss: string; aud: string; exp: number };
+    assert.equal(jwtPayload.sub, staffId);
+    assert.equal(jwtPayload.iss, "sanora-api");
+    assert.equal(jwtPayload.aud, "sanora-client");
+    assert.ok(jwtPayload.exp > Math.floor(Date.now() / 1000));
 
     const customerLogin = await request("/api/auth/login", {
       method: "POST", body: JSON.stringify({ email: customerEmail, password })

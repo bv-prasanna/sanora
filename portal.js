@@ -696,10 +696,14 @@
       const card = window.document.createElement("article"); card.className = "lead-card";
       const header = window.document.createElement("div"); header.className = "lead-card-head";
       const title = window.document.createElement("b"); title.textContent = lead.name;
-      const status = window.document.createElement("select"); status.className = "lead-status";
-      statuses.forEach(value => { const option = window.document.createElement("option"); option.value = value; option.textContent = titleCase(value); status.append(option); });
-      status.value = lead.status;
-      status.addEventListener("change", () => updateLead(lead.id, { status: status.value }));
+      const partnerReadOnly = currentUser?.role === "BRANCH_PARTNER";
+      const status = window.document.createElement(partnerReadOnly ? "span" : "select"); status.className = "lead-status";
+      if (partnerReadOnly) status.textContent = titleCase(lead.status);
+      else {
+        statuses.forEach(value => { const option = window.document.createElement("option"); option.value = value; option.textContent = titleCase(value); status.append(option); });
+        status.value = lead.status;
+        status.addEventListener("change", () => updateLead(lead.id, { status: status.value }));
+      }
       header.append(title, status);
       const contact = window.document.createElement("div"); contact.className = "lead-contact";
       const phone = window.document.createElement("a"); phone.href = "tel:" + lead.phone; phone.textContent = lead.phone; contact.append(phone);
@@ -707,7 +711,7 @@
       const interest = window.document.createElement("small"); interest.textContent = lead.interest + " · " + date(lead.createdAt) + (lead.assignedTo?.name ? " · Assigned to " + lead.assignedTo.name : " · Unassigned");
       const messageNode = window.document.createElement("p"); messageNode.textContent = lead.message || "No additional project details supplied.";
       card.append(header, contact, interest, messageNode);
-      if (!lead.assignedToId) {
+      if (!partnerReadOnly && !lead.assignedToId) {
         const assign = window.document.createElement("button"); assign.type = "button"; assign.className = "task-action"; assign.textContent = "Assign to me";
         assign.addEventListener("click", () => updateLead(lead.id, { assignedToId: currentUser.id }));
         card.append(assign);

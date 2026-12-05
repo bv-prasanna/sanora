@@ -61,7 +61,7 @@ async function authenticate(req: AuthedRequest, res: Response, next: NextFunctio
   }
   // Refresh account state and role on every request so deactivation and role changes take effect immediately.
   const currentUser = await prisma.user.findUnique({
-    where: { id: claims.sub },
+    where: { id: claims.sub! },
     select: { id: true, email: true, role: true, active: true }
   });
   if (!currentUser?.active) return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "This account is not active. Please contact Sanora support." }, correlationId: res.locals.correlationId });

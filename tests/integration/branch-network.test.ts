@@ -64,6 +64,15 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal((await request("/api/branches/" + branch.id + "/attributions", managerToken)).status, 200);
     assert.equal((await request("/api/branches/" + otherBranch.id + "/attributions", managerToken)).status, 404);
     assert.equal((await request("/api/branches/" + branch.id + "/attributions", partnerToken)).status, 403);
+    const unassignedProjectResponse = await request("/api/projects", adminToken, { name: "Unallocated project candidate", customerId: customer!.id });
+    assert.equal(unassignedProjectResponse.status, 201);
+    const unassignedProject = (await unassignedProjectResponse.json() as { project: { id: string } }).project;
+    projectIds.push(unassignedProject.id);
+    const attributionCandidates = await request("/api/branch-attribution-candidates", adminToken);
+    assert.ok((await attributionCandidates.json() as { projects: Array<{ id: string }> }).projects.some(item => item.id === unassignedProject.id));
+    assert.equal((await request("/api/projects/" + unassignedProject.id + "/branch-attribution", adminToken, { branchId: branch.id, notes: "Allocated through the branch workflow" })).status, 201);
+    const candidatesAfterAssignment = await request("/api/branch-attribution-candidates", adminToken);
+    assert.ok(!(await candidatesAfterAssignment.json() as { projects: Array<{ id: string }> }).projects.some(item => item.id === unassignedProject.id));
     assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 404);
     assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", adminToken, {})).status, 403);
     assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", directorToken, {})).status, 200);

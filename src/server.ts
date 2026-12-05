@@ -524,7 +524,11 @@ app.post("/api/branch-share-rules/:id/preview", authenticate, allow(...branchAdm
   if (allocationValid) {
     let allocated = new Prisma.Decimal(0);
     partners.forEach((partner, index) => {
-      const weight = rule.allocationMethod === BranchPartnerAllocationMethod.EQUAL_SPLIT ? 10000 / partners.length : partner.participationWeightBps;
+      const equalWeightBase = Math.floor(10000 / partners.length);
+      const equalWeightRemainder = 10000 % partners.length;
+      const weight = rule.allocationMethod === BranchPartnerAllocationMethod.EQUAL_SPLIT
+        ? equalWeightBase + (index < equalWeightRemainder ? 1 : 0)
+        : partner.participationWeightBps;
       const amount = index === partners.length - 1
         ? totalShare.minus(allocated)
         : new Prisma.Decimal(totalShare.mul(weight).div(10000).toFixed(rule.roundingScale));

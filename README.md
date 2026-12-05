@@ -7,7 +7,7 @@ Premium public website and project operations platform for Sanora Spaces.
 ## Current experience
 - `index.html`: responsive public website for PEB/factory sheds, warehouses, farm villas, plots, property listings and construction support.
 - `portal.html`: authenticated customer project workspace with live project, ledger, procurement, labour, site diary and customer-shareable document data.
-- `src/server.ts`: Express API for authentication, project access, estimates, ledger, procurement, labour, GPS site diary, private document operations and customer top-up reconciliation and milestone/task planning and GPS site diary photo evidence and staff operations overview and installable PWA shell and project financial statements and in-app notifications and website lead pipeline and staff operations forms and customer onboarding.
+- `src/server.ts`: Express API for authentication, revocable sessions, branch/partner administration portal, project access, estimates, ledger, procurement, labour, GPS site diary, private document operations, customer top-up reconciliation, milestone/task planning, statements, notifications, lead pipeline and customer onboarding.
 - `prisma/schema.prisma`: PostgreSQL data model.
 - `vendor/app-skeleton`: pinned shared platform foundation for common authorization, workflow, audit, billing and related contracts.
 

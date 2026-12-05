@@ -111,6 +111,15 @@ model User {
   createdPropertySchemes PropertyScheme[] @relation("PropertySchemeCreator")
   reviewedPropertySchemes PropertyScheme[] @relation("PropertySchemeReviewer")
   sessions AuthSession[]
+  branchMemberships BranchMembership[]
+  branchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementUser")
+  createdBranchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementCreator")
+  reviewedBranchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementReviewer")
+  statusChangedBranchPartnerAgreements BranchPartnerAgreement[] @relation("BranchPartnerAgreementStatusChanger")
+  createdBranchShareRules BranchShareRule[] @relation("BranchShareRuleCreator")
+  approvedBranchShareRules BranchShareRule[] @relation("BranchShareRuleApprover")
+  retiredBranchShareRules BranchShareRule[] @relation("BranchShareRuleRetirer")
+  branchAttributions BranchAttribution[]
 }
 
 model AuthSession {
@@ -124,6 +133,179 @@ model AuthSession {
   @@index([expiresAt])
 }
 
+enum BranchStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum BranchMembershipStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum BranchPartnerAgreementStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum BranchBusinessType {
+  PROPERTY
+  CONSTRUCTION
+  PROPERTY_SCHEME
+  OTHER
+}
+
+enum BranchShareRuleStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+  RETIRED
+}
+
+enum BranchPartnerAllocationMethod {
+  EQUAL_SPLIT
+  FIXED_WEIGHTS
+}
+
+enum BranchShareCalculationBase {
+  CONTRACT_VALUE
+  ELIGIBLE_COLLECTED_AMOUNT
+  NET_REVENUE
+  GROSS_MARGIN
+}
+
+enum BranchAttributionSource {
+  LEAD
+  PROJECT
+  PROPERTY
+}
+
+model Branch {
+  id          String       @id @default(uuid())
+  code        String       @unique
+  name        String
+  address     String?
+  locality    String?
+  city        String
+  state       String
+  country     String       @default("India")
+  contactName String?
+  contactPhone String?
+  contactEmail String?
+  serviceTerritories String[] @default([])
+  startDate   DateTime     @default(now())
+  endDate     DateTime?
+  status      BranchStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  memberships BranchMembership[]
+  partnerAgreements BranchPartnerAgreement[]
+  shareRules  BranchShareRule[]
+  attributions BranchAttribution[]
+  projects    Project[]
+  leads       Lead[]
+  customerInvitations CustomerInvitation[]
+  @@index([status, city])
+}
+
+model BranchMembership {
+  id        String                 @id @default(uuid())
+  branchId  String
+  userId    String
+  status    BranchMembershipStatus @default(ACTIVE)
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+  branch    Branch                 @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([branchId, userId])
+  @@index([userId, status])
+}
+
+model BranchPartnerAgreement {
+  id                 String                        @id @default(uuid())
+  branchId           String
+  userId             String
+  status             BranchPartnerAgreementStatus  @default(DRAFT)
+  startDate          DateTime
+  endDate            DateTime?
+  participationWeightBps Int                    @default(10000)
+  participationRole String?
+  agreementReference String?
+  notes              String?
+  createdById        String
+  reviewedById       String?
+  reviewedAt         DateTime?
+  statusChangedById  String?
+  statusChangedAt    DateTime?
+  statusReason       String?
+  createdAt          DateTime                      @default(now())
+  updatedAt          DateTime                      @updatedAt
+  branch             Branch                        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  partner            User                          @relation("BranchPartnerAgreementUser", fields: [userId], references: [id])
+  createdBy          User                          @relation("BranchPartnerAgreementCreator", fields: [createdById], references: [id])
+  reviewedBy         User?                         @relation("BranchPartnerAgreementReviewer", fields: [reviewedById], references: [id])
+  statusChangedBy    User?                         @relation("BranchPartnerAgreementStatusChanger", fields: [statusChangedById], references: [id])
+  @@index([branchId, status, startDate])
+  @@index([userId, status, startDate])
+}
+
+model BranchShareRule {
+  id               String                @id @default(uuid())
+  branchId         String
+  businessType     BranchBusinessType
+  version          Int                       @default(1)
+  rateBasisPoints  Int
+  calculationBase  BranchShareCalculationBase @default(ELIGIBLE_COLLECTED_AMOUNT)
+  allocationMethod BranchPartnerAllocationMethod @default(EQUAL_SPLIT)
+  capAmount        Decimal? @db.Decimal(18, 2)
+  floorAmount      Decimal? @db.Decimal(18, 2)
+  excludeTaxes     Boolean @default(true)
+  excludeDiscounts Boolean @default(true)
+  excludeRefunds   Boolean @default(true)
+  excludePassThroughExpenses Boolean @default(true)
+  excludeMaterialLabourCosts Boolean @default(true)
+  excludeFinanceCharges Boolean @default(true)
+  excludeReferralRewards Boolean @default(true)
+  roundingScale    Int @default(2)
+  eligibleMilestones String[] @default([])
+  previewedAt      DateTime?
+  previewSnapshot  Json?
+  effectiveFrom    DateTime
+  effectiveTo      DateTime?
+  status           BranchShareRuleStatus @default(DRAFT)
+  notes            String?
+  createdById      String
+  approvedById     String?
+  approvedAt       DateTime?
+  retiredById      String?
+  retiredAt        DateTime?
+  retirementReason String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  branch           Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdBy        User                  @relation("BranchShareRuleCreator", fields: [createdById], references: [id])
+  approvedBy       User?                 @relation("BranchShareRuleApprover", fields: [approvedById], references: [id])
+  retiredBy        User?                 @relation("BranchShareRuleRetirer", fields: [retiredById], references: [id])
+  @@unique([branchId, businessType, version])
+  @@index([branchId, businessType, status, effectiveFrom])
+}
+
+model BranchAttribution {
+  id          String                  @id @default(uuid())
+  branchId    String
+  sourceType  BranchAttributionSource
+  sourceId    String
+  assignedById String
+  notes       String?
+  createdAt   DateTime                @default(now())
+  branch      Branch                  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  assignedBy  User                    @relation(fields: [assignedById], references: [id])
+  @@unique([sourceType, sourceId])
+  @@index([branchId, sourceType, createdAt])
+}
+
 model Project {
   id          String          @id @default(uuid())
   code        String          @unique
@@ -131,12 +313,14 @@ model Project {
   location    String?
   description String?
   status      ProjectStatus   @default(ENQUIRY)
+  branchId    String?
   customerId  String
   createdById String
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
   customer    User            @relation("ProjectCustomer", fields: [customerId], references: [id])
   createdBy   User            @relation("ProjectCreator", fields: [createdById], references: [id])
+  branch      Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
   members     ProjectMember[]
   estimates   Estimate[]
   ledger      LedgerEntry[]
@@ -152,6 +336,7 @@ model Project {
   inspections ProjectInspection[]
   scopeChanges ScopeChangeRequest[]
   @@index([customerId, status])
+  @@index([branchId, status])
 }
 
 model ProjectMember {
@@ -599,13 +784,16 @@ model Lead {
   interest     String
   message      String?
   source       String     @default("WEBSITE")
+  branchId     String?
   status       LeadStatus @default(NEW)
   assignedToId String?
   internalNotes String?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   assignedTo   User?      @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  branch       Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
   @@index([status, createdAt])
+  @@index([branchId, status, createdAt])
   @@index([assignedToId, status, createdAt])
 }
 
@@ -616,12 +804,15 @@ model CustomerInvitation {
   email       String
   tokenHash   String   @unique
   expiresAt   DateTime
+  branchId    String?
   acceptedAt  DateTime?
   revokedAt   DateTime?
   createdAt   DateTime @default(now())
   user        User     @relation("InvitationUser", fields: [userId], references: [id], onDelete: Cascade)
   invitedBy   User     @relation("InvitationInviter", fields: [invitedById], references: [id])
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   @@index([userId, expiresAt])
+  @@index([branchId, acceptedAt])
   @@index([invitedById, createdAt])
 }
 

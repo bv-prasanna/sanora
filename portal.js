@@ -9,6 +9,9 @@
   let activeProjectId = null;
   let projectMembers = [];
   let currentSiteUpdates = [];
+  let branches = [];
+  let branchCandidates = [];
+  let activeBranchId = "";
   const money = (value) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(value || 0));
   const date = (value) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(value)) : "—";
   const titleCase = (value) => String(value || "—").toLowerCase().replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -516,7 +519,7 @@
   function renderInspections(inspections) {
     const container = $("#inspectionList"); container.replaceChildren();
     if (!inspections?.length) return empty(container, currentUser?.role === "CUSTOMER" ? "No customer-visible inspections have been published yet." : "No inspections have been recorded for this project.");
-    const editable = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER", "FINANCE", "PROCUREMENT"].includes(currentUser?.role);
+    const editable = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER", "FINANCE", "PROCUREMENT"].includes(currentUser?.role);
     inspections.forEach(inspection => {
       const card = window.document.createElement("article"); card.className = "inspection-card";
       const head = window.document.createElement("div"); head.className = "inspection-card-head";
@@ -1269,6 +1272,96 @@
     return form;
   }
 
+  const branchAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
+  const branchReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "FINANCE", "AUDITOR", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
+  function setOptions(select, items, placeholder, labelFor) {
+    select.replaceChildren();
+    const first = window.document.createElement("option"); first.value = ""; first.textContent = placeholder; select.append(first);
+    for (const item of items) {
+      const option = window.document.createElement("option"); option.value = item.id; option.textContent = labelFor(item); select.append(option);
+    }
+  }
+  function renderBranchRecords(container, records, kind) {
+    container.replaceChildren();
+    if (!records?.length) return empty(container, kind === "agreement" ? "No partner agreements for this branch." : "No share rules have been configured for this branch.");
+    records.forEach(record => {
+      const card = window.document.createElement("article"); card.className = "branch-record";
+      const heading = window.document.createElement("b");
+      const detail = window.document.createElement("p");
+      const status = window.document.createElement("span"); status.className = "live-label"; status.textContent = titleCase(record.status);
+      if (kind === "agreement") {
+        heading.textContent = record.partner?.name || "Branch partner";
+        detail.textContent = [record.agreementReference, "Starts " + date(record.startDate), record.endDate ? "Ends " + date(record.endDate) : "No end date"].filter(Boolean).join(" · ");
+      } else {
+        heading.textContent = titleCase(record.businessType) + " · " + (Number(record.rateBasisPoints) / 100).toFixed(2) + "%";
+        detail.textContent = ["From " + date(record.effectiveFrom), record.effectiveTo ? "To " + date(record.effectiveTo) : "Open-ended", record.notes].filter(Boolean).join(" · ");
+      }
+      card.append(heading, status, detail);
+      if (branchAdminRole && record.status === "DRAFT" && record.createdBy?.id !== currentUser?.id) {
+        const approve = window.document.createElement("button"); approve.type = "button"; approve.className = "secondary-action"; approve.textContent = kind === "agreement" ? "Approve agreement" : "Approve share rule";
+        approve.addEventListener("click", async () => {
+          approve.disabled = true;
+          try {
+            await api(kind === "agreement" ? "/branch-partner-agreements/" + encodeURIComponent(record.id) + "/approve" : "/branch-share-rules/" + encodeURIComponent(record.id) + "/approve", { method: "POST", body: "{}" });
+            message("#branchMessage", kind === "agreement" ? "Partner agreement approved." : "Share rule approved.", "info");
+            await loadBranchDetail();
+          } catch (error) { message("#branchMessage", error.message, "error"); approve.disabled = false; }
+        });
+        card.append(approve);
+      }
+      container.append(card);
+    });
+  }
+  async function loadBranchDetail() {
+    if (!activeBranchId) {
+      empty($("#branchAgreementList"), "Select a branch.");
+      empty($("#branchShareRuleList"), "Select a branch.");
+      setText("#branchSummary", "No branch selected.");
+      return;
+    }
+    const [detail, agreements, rules] = await Promise.all([
+      api("/branches/" + encodeURIComponent(activeBranchId)),
+      api("/branches/" + encodeURIComponent(activeBranchId) + "/partner-agreements"),
+      api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules")
+    ]);
+    const b = detail.branch;
+    setText("#branchSummary", b.name + " · " + b.city + ", " + b.state + " · " + b._count.projects + " projects · " + b._count.memberships + " members");
+    renderBranchRecords($("#branchAgreementList"), agreements.agreements, "agreement");
+    renderBranchRecords($("#branchShareRuleList"), rules.rules, "rule");
+  }
+  async function loadBranches(preferredId = "") {
+    if (!branchReadRole) {
+      $("#branchNavLink").hidden = true; $("#branchOperations").hidden = true; return;
+    }
+    $("#branchNavLink").hidden = false; $("#branchOperations").hidden = false;
+    const result = await api("/branches");
+    branches = result.branches || [];
+    const branchSelect = $("#branchSelect");
+    setOptions(branchSelect, branches, branches.length ? "Select a branch" : "No assigned branches", item => item.name + " · " + item.city);
+    activeBranchId = preferredId || (branches.some(item => item.id === activeBranchId) ? activeBranchId : (branches.length === 1 ? branches[0].id : ""));
+    branchSelect.value = activeBranchId;
+    const admin = branchAdminRole;
+    $("#branchCreateForm").hidden = !admin;
+    $("#branchMemberForm").hidden = !admin;
+    $("#branchAgreementForm").hidden = !admin;
+    $("#branchShareRuleForm").hidden = !admin;
+    const projectBranchField = $("#projectBranchField");
+    projectBranchField.hidden = !(admin || currentUser?.role === "BRANCH_MANAGER");
+    const projectBranchSelect = $("#projectBranchId");
+    setOptions(projectBranchSelect, branches, currentUser?.role === "BRANCH_MANAGER" ? "Choose your assigned branch" : "No branch assignment", item => item.name + " · " + item.city);
+    if (currentUser?.role === "BRANCH_MANAGER") {
+      projectBranchSelect.required = true;
+      if (branches.length === 1) projectBranchSelect.value = branches[0].id;
+    } else projectBranchSelect.required = false;
+    if (admin) {
+      const candidateResult = await api("/branch-candidates");
+      branchCandidates = candidateResult.candidates || [];
+      setOptions($("#branchMemberUserId"), branchCandidates, "Select a staff member", item => item.name + " · " + titleCase(item.role));
+      setOptions($("#branchPartnerUserId"), branchCandidates.filter(item => item.role === "BRANCH_PARTNER"), "Select a branch partner", item => item.name + " · " + item.email);
+    }
+    await loadBranchDetail();
+  }
+
   async function enterWorkspace() {
     show("dashboard");
     document.body.classList.toggle("front-desk-mode", currentUser?.role === "FRONT_DESK");
@@ -1280,14 +1373,14 @@
     const financeRole = ["SUPER_ADMIN", "DIRECTOR", "FINANCE"].includes(currentUser?.role);
     $("#financeTopUpPanel").hidden = !financeRole;
     $("#financeQueuePanel").hidden = !financeRole;
-    const planningRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role);
-    const managerRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER"].includes(currentUser?.role);
+    const planningRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role);
+    const managerRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER"].includes(currentUser?.role);
     $("#planningControls").hidden = !planningRole;
     $("#scopeChangeForm").hidden = !planningRole;
     $("#projectTeamPanel").hidden = !managerRole;
-    const procurementRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "PROCUREMENT"].includes(currentUser?.role);
-    const estimateRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role);
-    const labourRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SITE_ENGINEER"].includes(currentUser?.role);
+    const procurementRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "PROCUREMENT"].includes(currentUser?.role);
+    const estimateRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role);
+    const labourRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role);
     $("#vendorCreatePanel").hidden = !procurementRole;
     $("#purchaseOrderCreatePanel").hidden = !procurementRole;
     $("#estimateCreatePanel").hidden = !estimateRole;
@@ -1296,7 +1389,7 @@
     $("#siteUpdateForm").hidden = !planningRole;
     $("#inspectionForm").hidden = !planningRole;
     $("#inspectionVisibilityLabel").hidden = !managerRole;
-    const documentUploadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "PROCUREMENT", "SITE_ENGINEER", "FINANCE"].includes(currentUser?.role);
+    const documentUploadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "PROCUREMENT", "SITE_ENGINEER", "FINANCE"].includes(currentUser?.role);
     $("#documentUploadForm").hidden = !documentUploadRole;
     $("#documentVisibilityLabel").hidden = !managerRole;
     const propertyReadRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "SALES", "FRONT_DESK", "SITE_ENGINEER", "PROCUREMENT", "FINANCE", "AUDITOR", "CUSTOMER"].includes(currentUser?.role);
@@ -1311,6 +1404,7 @@
     $("#milestoneVisibilityLabel").hidden = !managerRole;
     $("#taskVisibilityLabel").hidden = !managerRole;
     try {
+      await loadBranches();
       await loadProjects();
       await loadProperties();
       if (currentUser?.role !== "CUSTOMER" && currentUser?.role !== "FRONT_DESK") await loadOperationsSummary();
@@ -1320,7 +1414,7 @@
       const receptionRole = ["FRONT_DESK", "SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS"].includes(currentUser?.role);
       $("#receptionDesk").hidden = !receptionRole;
       if (receptionRole) { updateReceptionPreview(); await loadReceptionHistory(); }
-      const customerAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "BRANCH_PARTNER", "SALES"].includes(currentUser?.role);
+      const customerAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SALES"].includes(currentUser?.role);
       $("#customerAdminPanel").hidden = !customerAdminRole;
       if (customerAdminRole) await loadCustomers();
       await loadNotifications();
@@ -1524,6 +1618,60 @@
       message("#customerInviteMessage", "Invitation link copied. Share it securely with the customer.", "info");
     } catch { $("#invitationUrl").focus(); $("#invitationUrl").select(); message("#customerInviteMessage", "Copy is unavailable here. Select the invitation link and copy it manually.", "error"); }
   });
+  $("#branchSelect").addEventListener("change", async event => {
+    activeBranchId = event.target.value;
+    try { await loadBranchDetail(); } catch (error) { message("#branchMessage", error.message, "error"); }
+  });
+  $("#branchCreateForm").addEventListener("submit", async event => {
+    event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement);
+    const button = formElement.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const result = await api("/branches", { method: "POST", body: JSON.stringify({
+        code: form.get("code"), name: form.get("name"), city: form.get("city"), state: form.get("state"),
+        locality: form.get("locality") || undefined, address: form.get("address") || undefined
+      }) });
+      formElement.reset(); message("#branchCreateMessage", result.message, "info"); await loadBranches(result.branch.id);
+    } catch (error) { message("#branchCreateMessage", error.message, "error"); }
+    finally { button.disabled = false; }
+  });
+  $("#branchMemberForm").addEventListener("submit", async event => {
+    event.preventDefault(); if (!activeBranchId) return message("#branchMemberMessage", "Select a branch first.", "error");
+    const button = event.currentTarget.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const result = await api("/branches/" + encodeURIComponent(activeBranchId) + "/members", { method: "POST", body: JSON.stringify({ userId: $("#branchMemberUserId").value }) });
+      message("#branchMemberMessage", result.message, "info"); await loadBranchDetail();
+    } catch (error) { message("#branchMemberMessage", error.message, "error"); }
+    finally { button.disabled = false; }
+  });
+  $("#branchAgreementForm").addEventListener("submit", async event => {
+    event.preventDefault(); if (!activeBranchId) return message("#branchAgreementMessage", "Select a branch first.", "error");
+    const form = new FormData(event.currentTarget); const button = event.currentTarget.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const startDate = new Date(String(form.get("startDate") || $("#branchAgreementStart").value) + "T00:00:00.000Z").toISOString();
+      const endValue = $("#branchAgreementEnd").value;
+      const result = await api("/branches/" + encodeURIComponent(activeBranchId) + "/partner-agreements", { method: "POST", body: JSON.stringify({
+        userId: $("#branchPartnerUserId").value, startDate, endDate: endValue ? new Date(endValue + "T00:00:00.000Z").toISOString() : undefined,
+        agreementReference: $("#branchAgreementReference").value || undefined, notes: $("#branchAgreementNotes").value || undefined
+      }) });
+      event.currentTarget.reset(); message("#branchAgreementMessage", result.message, "info"); await loadBranchDetail();
+    } catch (error) { message("#branchAgreementMessage", error.message, "error"); }
+    finally { button.disabled = false; }
+  });
+  $("#branchShareRuleForm").addEventListener("submit", async event => {
+    event.preventDefault(); if (!activeBranchId) return message("#branchShareRuleMessage", "Select a branch first.", "error");
+    const button = event.currentTarget.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const from = $("#branchShareEffectiveFrom").value, to = $("#branchShareEffectiveTo").value;
+      const result = await api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules", { method: "POST", body: JSON.stringify({
+        businessType: $("#branchShareBusinessType").value, rateBasisPoints: Number($("#branchShareRateBps").value),
+        effectiveFrom: new Date(from + "T00:00:00.000Z").toISOString(), effectiveTo: to ? new Date(to + "T00:00:00.000Z").toISOString() : undefined,
+        notes: $("#branchShareNotes").value || undefined
+      }) });
+      event.currentTarget.reset(); message("#branchShareRuleMessage", result.message, "info"); await loadBranchDetail();
+    } catch (error) { message("#branchShareRuleMessage", error.message, "error"); }
+    finally { button.disabled = false; }
+  });
+
   $("#projectCreateForm").addEventListener("submit", async event => {
     event.preventDefault();
     const formElement = event.currentTarget; const form = new FormData(formElement);
@@ -1531,7 +1679,8 @@
     try {
       const result = await api("/projects", { method: "POST", body: JSON.stringify({
         customerId: form.get("customerId"), name: form.get("name"),
-        location: form.get("location") || undefined, description: form.get("description") || undefined
+        location: form.get("location") || undefined, description: form.get("description") || undefined,
+        branchId: form.get("branchId") || undefined
       }) });
       message("#projectCreateMessage", "Project " + result.project.code + " created.", "info");
       formElement.reset();

@@ -45,3 +45,60 @@ test("ClamAV clean verdict allows the document and infected verdict rejects it",
     );
   });
 });
+
+
+test("ClamAV response parser accepts a response split across TCP chunks", async () => {
+  const server = createServer(socket => {
+    socket.on("data", () => undefined);
+    socket.on("end", () => {
+      socket.write("stream: ");
+      setTimeout(() => socket.end("OK\0"), 5);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  try {
+    await scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port: address.port });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test("ClamAV timeout and connection failures fail closed", async () => {
+  const server = createServer(socket => socket.on("data", () => undefined));
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  try {
+    await assert.rejects(
+      () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port: address.port, timeoutMs: 20 }),
+      { code: "MALWARE_SCANNER_TIMEOUT", status: 503 }
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+  const unused = createServer();
+  await new Promise<void>(resolve => unused.listen(0, "127.0.0.1", resolve));
+  const unusedAddress = unused.address();
+  assert.ok(unusedAddress && typeof unusedAddress !== "string");
+  const port = unusedAddress.port;
+  await new Promise<void>((resolve, reject) => unused.close(error => error ? reject(error) : resolve()));
+  await assert.rejects(
+    () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port }),
+    { code: "MALWARE_SCANNER_UNAVAILABLE", status: 503 }
+  );
+});
+
+test("unexpected source stream failures fail closed", async () => {
+  async function* brokenSource(): AsyncGenerator<Uint8Array> {
+    yield pdf;
+    throw "source stream failure";
+  }
+  await withScanner("stream: OK\0", async port => {
+    await assert.rejects(
+      () => scanDocumentWithClamAV(brokenSource(), "application/pdf", { host: "127.0.0.1", port }),
+      { code: "MALWARE_SCANNER_UNAVAILABLE", status: 503 }
+    );
+  });
+});

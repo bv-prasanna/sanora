@@ -45,3 +45,21 @@ test("terminal 404 and error middleware are registered after every API route", a
   assert.ok(notFoundPosition > Math.max(...routePositions), "404 handler must follow all route declarations");
   assert.ok(errorHandlerPosition > notFoundPosition, "central error handler must follow the 404 handler");
 });
+
+
+test("JWT sessions validate a non-empty subject, fixed algorithm, issuer and audience", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  assert.match(source, /jwt\.verify\(token, jwtSecret!, \{[\s\S]*algorithms: \["HS256"\],[\s\S]*issuer: jwtIssuer,[\s\S]*audience: jwtAudience/);
+  assert.match(source, /typeof decoded\.sub !== "string" \|\| !decoded\.sub/);
+  assert.match(source, /subject: user\.id, issuer: jwtIssuer, audience: jwtAudience, algorithm: "HS256"/);
+  assert.match(source, /where: \{ id: claims\.sub! \}/);
+});
+
+test("API security middleware emits correlation IDs and login has a dedicated limiter", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  assert.match(source, /x-correlation-id/);
+  assert.match(source, /res\.setHeader\("X-Correlation-ID", correlationId\)/);
+  assert.match(source, /const loginLimiter = rateLimit\([\s\S]*LOGIN_RATE_LIMITED/);
+  assert.match(source, /app\.post\("\/api\/auth\/login", loginLimiter,/);
+  assert.match(source, /code: "UNAUTHORIZED"/);
+});

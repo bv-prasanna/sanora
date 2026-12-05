@@ -21,9 +21,19 @@ const app = express();
 app.set("trust proxy", 1);
 const port = Number(process.env.PORT || 4000);
 const jwtSecret = process.env.JWT_SECRET;
-if (!jwtSecret || jwtSecret.length < 32) throw new Error("JWT_SECRET must be configured with at least 32 characters.");
+if (!jwtSecret || jwtSecret.length < 32 || /^(replace|change|example|development)/i.test(jwtSecret)) throw new Error("JWT_SECRET must be a non-placeholder value with at least 32 characters.");
+const jwtIssuer = "sanora-api";
+const jwtAudience = "sanora-client";
 
 app.disable("x-powered-by");
+// Propagate a bounded correlation ID through every response without trusting arbitrary header contents.
+app.use((req, res, next) => {
+  const supplied = req.header("x-correlation-id") || "";
+  const correlationId = /^[A-Za-z0-9._:-]{1,100}$/.test(supplied) ? supplied : randomUUID();
+  res.setHeader("X-Correlation-ID", correlationId);
+  res.locals.correlationId = correlationId;
+  next();
+});
 app.use(helmet());
 app.use(cors({ origin: (process.env.CORS_ORIGIN || "http://localhost:5173").split(",").map(s => s.trim()), credentials: true }));
 app.use(express.json({ limit: "1mb" }));
@@ -38,21 +48,23 @@ const asyncRoute = (fn: (req: AuthedRequest, res: Response) => Promise<unknown>)
 
 async function authenticate(req: AuthedRequest, res: Response, next: NextFunction) {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
-  if (!token) return res.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Please sign in to continue." } });
+  if (!token) return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Please sign in to continue." }, correlationId: res.locals.correlationId });
   let claims: jwt.JwtPayload;
   try {
-    const decoded = jwt.verify(token, jwtSecret!);
-    if (typeof decoded === "string" || typeof decoded.id !== "string") throw new Error("Invalid session claims");
+    const decoded = jwt.verify(token, jwtSecret!, {
+      algorithms: ["HS256"], issuer: jwtIssuer, audience: jwtAudience
+    });
+    if (typeof decoded === "string" || typeof decoded.sub !== "string" || !decoded.sub) throw new Error("Invalid session subject");
     claims = decoded;
   } catch {
-    return res.status(401).json({ error: { code: "SESSION_INVALID", message: "Your session has expired. Please sign in again." } });
+    return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Your session is invalid or expired. Please sign in again." }, correlationId: res.locals.correlationId });
   }
   // Refresh account state and role on every request so deactivation and role changes take effect immediately.
   const currentUser = await prisma.user.findUnique({
-    where: { id: claims.id },
+    where: { id: claims.sub },
     select: { id: true, email: true, role: true, active: true }
   });
-  if (!currentUser?.active) return res.status(401).json({ error: { code: "ACCOUNT_DISABLED", message: "This account is not active. Please contact Sanora support." } });
+  if (!currentUser?.active) return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "This account is not active. Please contact Sanora support." }, correlationId: res.locals.correlationId });
   req.user = { id: currentUser.id, email: currentUser.email, role: currentUser.role };
   return next();
 }
@@ -131,7 +143,12 @@ const notify = (tx: Prisma.TransactionClient, data: {
 app.get("/health", (_req, res) => res.json({ status: "ok", service: "sanora-api", timestamp: new Date().toISOString() }));
 
 
-const enquiryLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
+const enquiryLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: { code: "RATE_LIMITED", message: "Too many enquiries. Please try again later." } })
+});
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: { code: "LOGIN_RATE_LIMITED", message: "Too many sign-in attempts. Please wait before trying again." } })
+});
 app.post("/api/public/enquiries", enquiryLimiter, asyncRoute(async (req, res) => {
   const body = z.object({
     name: z.string().trim().min(2).max(120),
@@ -161,13 +178,16 @@ app.post("/api/public/enquiries", enquiryLimiter, asyncRoute(async (req, res) =>
   return res.status(201).json({ leadId: lead.id, message: "Thank you. Your enquiry has been received. The Sanora team will contact you shortly." });
 }));
 
-app.post("/api/auth/login", asyncRoute(async (req, res) => {
+app.post("/api/auth/login", loginLimiter, asyncRoute(async (req, res) => {
   const body = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
   const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
   if (!user || !user.active || !(await bcrypt.compare(body.password, user.passwordHash))) {
-    return res.status(401).json({ error: { code: "INVALID_CREDENTIALS", message: "Email or password is incorrect." } });
+    return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Email or password is incorrect." }, correlationId: res.locals.correlationId });
   }
-  const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, jwtSecret!, { expiresIn: (process.env.JWT_EXPIRES_IN || "8h") as jwt.SignOptions["expiresIn"] });
+  const token = jwt.sign({ email: user.email, role: user.role }, jwtSecret!, {
+    subject: user.id, issuer: jwtIssuer, audience: jwtAudience, algorithm: "HS256",
+    expiresIn: (process.env.JWT_EXPIRES_IN || "8h") as jwt.SignOptions["expiresIn"]
+  });
   return res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
 }));
 app.get("/api/auth/me", authenticate, asyncRoute(async (req, res) => {
@@ -2073,12 +2093,12 @@ app.patch("/api/scope-changes/:id/customer-decision", authenticate, requireRole(
 
 app.use((req, res) => res.status(404).json({ error: { code: "ROUTE_NOT_FOUND", message: "The requested service endpoint was not found." } }));
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  if (err instanceof ZodError) return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Please check the submitted information.", details: err.issues.map(i => ({ field: i.path.join("."), message: i.message })) } });
+  if (err instanceof ZodError) return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Please check the submitted information.", details: err.issues.map(i => ({ field: i.path.join("."), message: i.message })) }, correlationId: res.locals.correlationId });
   const e = err as { status?: number; code?: string; message?: string };
-  if (e.status) return res.status(e.status).json({ error: { code: e.code || "REQUEST_FAILED", message: e.message || "The request could not be completed." } });
-  if (e.code === "P2002") return res.status(409).json({ error: { code: "DUPLICATE_REQUEST", message: "This request has already been recorded." } });
+  if (e.status) return res.status(e.status).json({ error: { code: e.code || "REQUEST_FAILED", message: e.message || "The request could not be completed." }, correlationId: res.locals.correlationId });
+  if (e.code === "P2002") return res.status(409).json({ error: { code: "DUPLICATE_REQUEST", message: "This request has already been recorded." }, correlationId: res.locals.correlationId });
   console.error("Unhandled API error", err);
-  return res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Something went wrong. Please try again or contact support." } });
+  return res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Something went wrong. Please try again or contact support." }, correlationId: res.locals.correlationId });
 });
 
 export { app };

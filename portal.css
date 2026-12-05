@@ -228,3 +228,7 @@
 .branch-exclusions label{display:flex;align-items:center;gap:8px}
 .branch-exclusions input{width:auto;min-height:0}
 @media(max-width:760px){.branch-exclusions{grid-template-columns:1fr}}
+
+.branch-attribution-directory{margin:22px 0;padding:18px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.branch-attribution-directory .panel-head{margin-bottom:12px}
+.branch-attribution-directory .panel-head h4{margin:6px 0 0}

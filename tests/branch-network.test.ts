@@ -32,6 +32,7 @@ test("branch partner agreements and share rules require independent approval", a
   assert.ok(source.includes('app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)'));
   assert.ok(source.includes("isMakerCheckerValid(agreement.createdById, req.user!.id)"));
   assert.ok(source.includes("isMakerCheckerValid(rule.createdById, req.user!.id)"));
+  assert.ok(source.includes("Prisma.TransactionIsolationLevel.Serializable"));
   assert.ok(source.includes('app.delete("/api/branches/:id/members/:userId", authenticate, allow(...branchAdminRoles)'));
   assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/suspend"'));
   assert.ok(source.includes('app.post("/api/branch-partner-agreements/:id/terminate"'));

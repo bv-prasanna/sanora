@@ -3,7 +3,7 @@
 **Snapshot:** 2026-12-05  
 **Repository:** bv-prasanna/sanora  
 **Baseline:** main  
-**Latest inspected commit:** bafabe09c310f3ca3c9c6efe8893615910c5780f (4 Dec 2026)
+**Latest inspected commit:** faec27ad70c7f7e7457f6af9f91c708d4b1889c2 (5 Dec 2026)
 
 ## 1. Executive status
 The repository contains a substantial web/API and PostgreSQL foundation. Recent merged work includes construction planning/site operations, finance and procurement controls, document workflows, customer portal functions, property inventory and fixed/flexible payment-plan templates.
@@ -12,13 +12,13 @@ Current evidence does not support a defensible single 98% product-completion cla
 
 ## 2. Verified repository evidence
 - GitHub repository is accessible and writable; default branch is main.
-- Latest inspected main commit: bafabe0, "Improve Finance queue action feedback (#56)".
-- Latest associated GitHub Actions push run inspected: completed successfully.
-- TESTING-QUALITY.md reports 66 full-suite tests passing and 64 tests in the configured coverage command.
-- Reported configured coverage: 100.00% lines, 98.23% branches, 99.53% functions, with explicit limitation that these are not whole-product figures.
+- Latest inspected main commit: faec27a, "Security: harden sessions, rate limits and document scanning (#58)".
+- Latest associated GitHub Actions push runs inspected: Sanora CI and Sanora CodeQL both completed successfully.
+- TESTING-QUALITY.md reports 83 full-suite tests passing and 81 tests in the configured coverage command.
+- Reported configured coverage: 100.00% lines, 98.06% branches, 99.31% functions, with explicit limitation that these are not whole-product figures.
 - PostgreSQL-backed suite covers project/customer isolation, scope changes, top-ups, finance approvals, procurement/receipts, labour, safety inspections, property inventory and fixed/flexible payment-plan workflows.
 - API route contract tests enforce authentication on non-public routes and middleware ordering.
-- Package scripts provide build, type-check, tests and coverage commands. A live local build/test was not run as part of this repository review.
+- Package scripts provide build, type-check, tests and coverage commands. A live local build/test was not run as part of this repository review; latest main CI and CodeQL results were inspected.
 
 ## 3. Module delivery assessment
 

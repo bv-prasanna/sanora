@@ -48,7 +48,7 @@ test("ClamAV clean verdict allows the document and infected verdict rejects it",
 
 
 test("ClamAV response parser accepts a response split across TCP chunks", async () => {
-  const server = createServer(socket => {
+  const server = createServer({ allowHalfOpen: true }, socket => {
     socket.on("data", () => undefined);
     socket.on("end", () => {
       socket.write("stream: ");
@@ -70,12 +70,14 @@ test("ClamAV timeout and connection failures fail closed", async () => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address !== "string");
+  const keepAlive = setTimeout(() => undefined, 100);
   try {
     await assert.rejects(
       () => scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf", { host: "127.0.0.1", port: address.port, timeoutMs: 20 }),
       { code: "MALWARE_SCANNER_TIMEOUT", status: 503 }
     );
   } finally {
+    clearTimeout(keepAlive);
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
   const unused = createServer();

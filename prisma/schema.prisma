@@ -153,6 +153,8 @@ enum BranchPartnerAgreementStatus {
 enum BranchBusinessType {
   PROPERTY
   CONSTRUCTION
+  PROPERTY_SCHEME
+  OTHER
 }
 
 enum BranchShareRuleStatus {

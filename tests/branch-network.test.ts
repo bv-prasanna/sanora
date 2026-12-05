@@ -14,7 +14,8 @@ test("branch network schema keeps membership, agreements, attribution and share 
 
 test("branch project access is scoped and partner access requires an active agreement", async () => {
   const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
-  assert.ok(source.includes("const branchIds = await userBranchIds(user)"));
+  assert.ok(source.includes("prisma.branchMembership.findFirst"));
+  assert.ok(source.includes("branchId: project.branchId, userId: user.id"));
   assert.ok(source.includes("status: BranchPartnerAgreementStatus.ACTIVE"));
   assert.ok(source.includes("branch: { status: BranchStatus.ACTIVE }"));
   assert.ok(source.includes('where = { branchId: { in: branchIds } }'));

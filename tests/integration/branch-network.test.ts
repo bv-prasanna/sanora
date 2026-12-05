@@ -57,6 +57,13 @@ test("branch assignments isolate projects and partner access requires approved a
     const project = (await projectResponse.json() as { project: { id: string } }).project;
     projectIds.push(project.id);
     assert.equal(await prisma.branchAttribution.count({ where: { sourceType: "PROJECT", sourceId: project.id } }), 1);
+    const adminAttributions = await request("/api/branches/" + branch.id + "/attributions", adminToken);
+    assert.equal(adminAttributions.status, 200);
+    const attributionRows = (await adminAttributions.json() as { attributions: Array<{ sourceType: string; sourceId: string; source: { id: string } | null }> }).attributions;
+    assert.ok(attributionRows.some(row => row.sourceType === "PROJECT" && row.sourceId === project.id && row.source?.id === project.id));
+    assert.equal((await request("/api/branches/" + branch.id + "/attributions", managerToken)).status, 200);
+    assert.equal((await request("/api/branches/" + otherBranch.id + "/attributions", managerToken)).status, 404);
+    assert.equal((await request("/api/branches/" + branch.id + "/attributions", partnerToken)).status, 403);
     assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 404);
     assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", adminToken, {})).status, 403);
     assert.equal((await request("/api/branch-partner-agreements/" + agreement.id + "/approve", directorToken, {})).status, 200);

@@ -102,7 +102,14 @@ test("branch assignments isolate projects and partner access requires approved a
       businessType: "CONSTRUCTION", rateBasisPoints: 1250, effectiveFrom: new Date(Date.now() - 60_000).toISOString()
     });
     assert.equal(ruleResponse.status, 201);
-    const rule = (await ruleResponse.json() as { rule: { id: string } }).rule;
+    const rule = (await ruleResponse.json() as { rule: { id: string; version: number } }).rule;
+    assert.equal(rule.version, 1);
+    const initialPreview = await request("/api/branch-share-rules/" + rule.id + "/preview", adminToken, { baseAmount: 100000 });
+    assert.equal(initialPreview.status, 200);
+    const preview = (await initialPreview.json() as { preview: { eligibleBase: string; totalShare: string; allocationValid: boolean } }).preview;
+    assert.equal(preview.eligibleBase, "100000.00");
+    assert.equal(preview.totalShare, "12500.00");
+    assert.equal(preview.allocationValid, true);
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", adminToken, {})).status, 403);
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/approve", directorToken, {})).status, 200);
     const overlappingRuleResponse = await request("/api/branches/" + branch.id + "/share-rules", adminToken, {

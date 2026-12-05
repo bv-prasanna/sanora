@@ -114,3 +114,36 @@ test("ClamAV streaming handles larger objects in bounded chunks", async () => {
     })(), "application/pdf", { host: "127.0.0.1", port });
   });
 });
+
+
+test("document signature checks cover legacy Word, spreadsheet and malformed WebP files", () => {
+  assertDocumentSignature("application/msword", Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  assertDocumentSignature("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  assert.throws(() => assertDocumentSignature("image/webp", Buffer.from("RIFF0000NOPE")), { code: "DOCUMENT_SIGNATURE_MISMATCH", status: 415 });
+});
+
+test("ClamAV settings fall back to configured environment values", async () => {
+  await withScanner("stream: OK\0", async port => {
+    const previousHost = process.env.CLAMAV_HOST;
+    const previousPort = process.env.CLAMAV_PORT;
+    process.env.CLAMAV_HOST = "127.0.0.1";
+    process.env.CLAMAV_PORT = String(port);
+    try {
+      await scanDocumentWithClamAV((async function* () { yield pdf; })(), "application/pdf");
+    } finally {
+      if (previousHost === undefined) delete process.env.CLAMAV_HOST;
+      else process.env.CLAMAV_HOST = previousHost;
+      if (previousPort === undefined) delete process.env.CLAMAV_PORT;
+      else process.env.CLAMAV_PORT = previousPort;
+    }
+  });
+});
+
+test("empty upload streams fail signature inspection before reaching ClamAV", async () => {
+  await withScanner("stream: OK\0", async port => {
+    await assert.rejects(
+      () => scanDocumentWithClamAV((async function* () { })(), "application/pdf", { host: "127.0.0.1", port }),
+      { code: "DOCUMENT_SIGNATURE_MISMATCH", status: 415 }
+    );
+  });
+});

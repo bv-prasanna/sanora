@@ -24,6 +24,7 @@ test("branch project access is scoped and partner access requires an active agre
   assert.ok(source.includes('where = { branchId: { in: branchIds } }'));
   assert.ok(source.includes('app.post("/api/projects/:id/branch-attribution", authenticate, allow(...branchAdminRoles)'));
   assert.ok(source.includes('app.post("/api/leads/:id/branch-attribution", authenticate, allow(...branchAdminRoles)'));
+  assert.ok(source.includes('app.get("/api/branches/:id/attributions"'));
   assert.ok(source.includes("customerInvitation.findMany"));
   assert.ok(source.includes("invitationBranchId"));
   assert.ok(source.includes("branchUserIds = [...new Set(memberships.map(item => item.userId))]"));
@@ -53,7 +54,7 @@ test("branch portal controls are role-gated and partner views remain read-only",
   assert.ok(html.includes('id="branchOperations"'));
   assert.ok(html.includes('id="branchCreateForm"'));
   assert.ok(html.includes('id="branchAttributionList"'));
-  assert.ok(portal.includes("/attributions"));
+  assert.ok(js.includes("/attributions"));
   assert.ok(html.includes('id="branchAgreementForm"'));
   assert.ok(html.includes('id="branchShareRuleForm"'));
   assert.ok(html.includes('id="branchShareCalculationBase"'));

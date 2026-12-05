@@ -21,6 +21,9 @@ test("branch project access is scoped and partner access requires an active agre
   assert.ok(source.includes('where = { branchId: { in: branchIds } }'));
   assert.ok(source.includes('app.post("/api/projects/:id/branch-attribution", authenticate, allow(...branchAdminRoles)'));
   assert.ok(source.includes('app.post("/api/leads/:id/branch-attribution", authenticate, allow(...branchAdminRoles)'));
+  assert.ok(source.includes("customerInvitation.findMany"));
+  assert.ok(source.includes("invitationBranchId"));
+  assert.ok(source.includes("branchUserIds = [...new Set(memberships.map(item => item.userId))]"));
 });
 
 test("branch partner agreements and share rules require independent approval", async () => {
@@ -42,4 +45,13 @@ test("branch portal controls are role-gated and partner views remain read-only",
   assert.ok(js.includes("const isBranchReader = () =>"));
   assert.ok(js.includes('branchCandidates.filter(item => item.role === "BRANCH_PARTNER")'));
   assert.ok(js.includes('const customerAdminRole = ["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SALES"]'));
+});
+
+test("branch invitation and project selectors are wired into the portal", async () => {
+  const html = await readFile(new URL("../portal.html", import.meta.url), "utf8");
+  const js = await readFile(new URL("../portal.js", import.meta.url), "utf8");
+  assert.ok(html.includes('id="inviteBranchId"'));
+  assert.ok(html.includes('id="projectBranchId"'));
+  assert.ok(js.includes('branchId: form.get("branchId") || undefined'));
+  assert.ok(js.includes('const partnerReadOnly = currentUser?.role === "BRANCH_PARTNER"'));
 });

@@ -112,7 +112,7 @@ const projectAccess = async (user: AuthUser, projectId: string, requiredAccess: 
   if (user.role === UserRole.BRANCH_MANAGER || user.role === UserRole.BRANCH_PARTNER) {
     if (!project.branchId) return false;
     const membership = await prisma.branchMembership.findFirst({
-      where: { branchId: project.branchId, userId: user.id, status: BranchMembershipStatus.ACTIVE, branch: { status: BranchStatus.ACTIVE } },
+      where: { branchId: project.branchId, userId: user.id, status: BranchMembershipStatus.ACTIVE, branch: { status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } },
       select: { id: true }
     });
     if (!membership) return false;
@@ -178,7 +178,7 @@ app.get("/api/branches", authenticate, asyncRoute(async (req, res) => {
   if (!branchReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ACCESS_DENIED", message: "You do not have permission to view branches." } });
   const branchIds = branchGlobalReadRoles.includes(req.user!.role) ? null : await userBranchIds(req.user!);
   const branches = await prisma.branch.findMany({
-    where: { ...(branchIds ? { id: { in: branchIds } } : {}), status: BranchStatus.ACTIVE },
+    where: { ...(branchIds ? { id: { in: branchIds } } : {}), status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] },
     orderBy: [{ city: "asc" }, { name: "asc" }],
     include: { _count: { select: { projects: true, memberships: true } } }
   });
@@ -366,7 +366,7 @@ app.post("/api/branch-partner-agreements/:id/approve", authenticate, allow(UserR
     const updated = await prisma.$transaction(async tx => {
       const current = await tx.branchPartnerAgreement.findUnique({ where: { id } });
       if (!current || current.status !== BranchPartnerAgreementStatus.DRAFT) throw Object.assign(new Error("Only draft agreements can be approved."), { status: 409, code: "BRANCH_AGREEMENT_ALREADY_REVIEWED" });
-      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE }, select: { id: true } });
+      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
       const partner = await tx.user.findFirst({ where: { id: current.userId, active: true, role: UserRole.BRANCH_PARTNER }, select: { id: true } });
       if (!branchRecord || !partner) throw Object.assign(new Error("The branch or partner account is no longer active."), { status: 409, code: "BRANCH_PARTNER_NOT_ACTIVE" });
       const overlapping = await tx.branchPartnerAgreement.findFirst({
@@ -451,7 +451,7 @@ app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUP
     const updated = await prisma.$transaction(async tx => {
       const current = await tx.branchShareRule.findUnique({ where: { id } });
       if (!current || current.status !== BranchShareRuleStatus.DRAFT) throw Object.assign(new Error("Only draft share rules can be approved."), { status: 409, code: "BRANCH_SHARE_RULE_ALREADY_REVIEWED" });
-      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE }, select: { id: true } });
+      const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
       if (!branchRecord) throw Object.assign(new Error("The branch is no longer active."), { status: 409, code: "BRANCH_NOT_ACTIVE" });
       const overlapping = await tx.branchShareRule.findFirst({
         where: {

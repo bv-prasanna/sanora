@@ -433,11 +433,19 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
   }).parse(req.body);
   const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } });
   if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
-  const rule = await prisma.$transaction(async tx => {
-    const created = await tx.branchShareRule.create({ data: { branchId, businessType: body.businessType, rateBasisPoints: body.rateBasisPoints, allocationMethod: body.allocationMethod, effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, notes: body.notes, createdById: req.user!.id } });
-    await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_CREATED", "BranchShareRule", created.id, { branchId, businessType: created.businessType, rateBasisPoints: created.rateBasisPoints });
-    return created;
-  });
+  let rule;
+  try {
+    rule = await prisma.$transaction(async tx => {
+      const latest = await tx.branchShareRule.aggregate({ where: { branchId, businessType: body.businessType }, _max: { version: true } });
+      const version = (latest._max.version ?? 0) + 1;
+      const created = await tx.branchShareRule.create({ data: { branchId, businessType: body.businessType, version, rateBasisPoints: body.rateBasisPoints, allocationMethod: body.allocationMethod, effectiveFrom: new Date(body.effectiveFrom), effectiveTo: body.effectiveTo ? new Date(body.effectiveTo) : null, notes: body.notes, createdById: req.user!.id } });
+      await audit(tx, req.user!.id, "BRANCH_SHARE_RULE_CREATED", "BranchShareRule", created.id, { branchId, businessType: created.businessType, version: created.version, rateBasisPoints: created.rateBasisPoints });
+      return created;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2034" || (error as { code?: string }).code === "P2002") return res.status(409).json({ error: { code: "BRANCH_SHARE_RULE_VERSION_CONFLICT", message: "A share rule version was created concurrently. Refresh and retry." } });
+    throw error;
+  }
   return res.status(201).json({ rule, message: "Share rule created in draft. A different director or super admin must approve it." });
 }));
 

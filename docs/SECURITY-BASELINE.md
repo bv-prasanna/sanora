@@ -18,13 +18,14 @@
 | Request validation | Zod schemas, JSON body limit and stable validation errors | Implemented; route-by-route schema audit remains |
 | Correlation | Bounded `X-Correlation-ID` accepted or generated and returned; included in error responses | Implemented in this change |
 | Auditability | Audit records for financial and sensitive workflow transitions; metadata redaction helper | Implemented foundation; tamper-evident/append-only operational retention not yet proven |
-| Private documents | Short-lived presigned URLs, ownership/project checks, customer visibility separate from upload, private bucket expectation | Implemented foundation; malware/signature scan remains a release blocker |
+| Private documents | Short-lived presigned URLs, ownership/project checks, customer visibility separate from upload, file-signature checks and fail-closed ClamAV INSTREAM scan before availability | Implemented foundation; validate scanner deployment, archive limits, bucket policy and retention before production |
 | Financial integrity | Idempotency keys, conditional state transitions, maker-checker and PostgreSQL concurrency tests | Implemented foundation; expand workflow matrix |
 | CI permissions | Workflow token limited to repository contents read for current validation workflow | Implemented for existing CI |
 
 ## Security changes in this release
 
 - JWTs now use a required `sub` subject instead of relying on a custom `id` claim.
+- Document completion checks file signatures and streams the private object through ClamAV; missing/unavailable scanner blocks completion, infected content is marked `REJECTED`, and only a clean verdict permits `AVAILABLE`.
 - Verification pins `HS256` and requires issuer `sanora-api` and audience `sanora-client`.
 - Invalid/missing/expired sessions return a consistent `401` `UNAUTHORIZED` error with a correlation ID.
 - Every request receives a bounded correlation ID; supplied values outside the accepted character/length policy are replaced.
@@ -35,7 +36,7 @@
 
 | Priority | Gap | Required evidence / release gate |
 |---|---|---|
-| Critical | Malware scanning and file-signature validation | Fail-closed ClamAV/content scanner integration, quarantine state, clean-file promotion, infected/unavailable scanner tests; no customer publication before clean result |
+| Critical | Malware scanning and file-signature validation | Validate ClamAV deployment isolation, signature updates, resource limits and alerting; add richer quarantine review and clean-file promotion workflow |
 | Critical | Document archive/parser safety | MIME sniffing/signature checks, archive/decompression limits, safe download disposition, retention/deletion and backup/restore policy |
 | Critical | Secrets and deployment | Production random JWT secret, secret manager, rotation/revocation procedure, no secrets in Git/history/build logs, exact trusted proxy count and HTTPS |
 | High | Authentication lifecycle | MFA for privileged staff, password reset/change/revocation, refresh/session revocation strategy, account lockout/abuse monitoring |
@@ -61,4 +62,4 @@
 
 Run `npm test` and `npm run test:coverage` with PostgreSQL 16 available. The integration suite verifies anonymous `401 UNAUTHORIZED`, response correlation IDs and JWT `sub`/issuer/audience/expiry claims. The static route contract verifies authentication middleware on every non-public API route.
 
-Security checks are not complete merely because these tests pass. Scanner integration, real object-store policy, deployment secrets, role-matrix testing, browser/device testing and independent penetration testing remain release gates.
+Security checks are not complete merely because these tests pass. Scanner deployment/operations, archive inspection, real object-store policy, deployment secrets, role-matrix testing, browser/device testing and independent penetration testing remain release gates.

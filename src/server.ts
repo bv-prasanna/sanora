@@ -453,6 +453,18 @@ app.post("/api/branch-share-rules/:id/approve", authenticate, allow(UserRole.SUP
       if (!current || current.status !== BranchShareRuleStatus.DRAFT) throw Object.assign(new Error("Only draft share rules can be approved."), { status: 409, code: "BRANCH_SHARE_RULE_ALREADY_REVIEWED" });
       const branchRecord = await tx.branch.findFirst({ where: { id: current.branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { id: true } });
       if (!branchRecord) throw Object.assign(new Error("The branch is no longer active."), { status: 409, code: "BRANCH_NOT_ACTIVE" });
+      if (current.allocationMethod === BranchPartnerAllocationMethod.FIXED_WEIGHTS) {
+        const activePartners = await tx.branchPartnerAgreement.findMany({
+          where: {
+            branchId: current.branchId, status: BranchPartnerAgreementStatus.ACTIVE,
+            startDate: { lte: current.effectiveFrom },
+            OR: [{ endDate: null }, { endDate: { gt: current.effectiveFrom } }]
+          },
+          select: { participationWeightBps: true }
+        });
+        const totalWeight = activePartners.reduce((sum, partner) => sum + partner.participationWeightBps, 0);
+        if (!activePartners.length || totalWeight !== 10000) throw Object.assign(new Error("Fixed partner weights must total exactly 10,000 basis points for the rule effective date."), { status: 409, code: "BRANCH_PARTNER_WEIGHTS_INVALID" });
+      }
       const overlapping = await tx.branchShareRule.findFirst({
         where: {
           id: { not: id }, branchId: current.branchId, businessType: current.businessType, status: BranchShareRuleStatus.APPROVED,

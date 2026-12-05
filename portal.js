@@ -620,7 +620,7 @@
     renderWorkPlan(workPlan);
     renderFinanceQueue(financeQueue || {});
     renderDocuments(project.id).catch(error => empty($("#projectDocuments"), error.message));
-    renderTopUps(project.id).catch(error => empty($("#topUpHistory"), error.message));
+    if (currentUser?.role !== "BRANCH_PARTNER") renderTopUps(project.id).catch(error => empty($("#topUpHistory"), error.message));
     message("#dashboardMessage", ledger.note || "Account figures are calculated from posted ledger entries. Pending items remain separate.", "info");
   }
   async function loadProjects(preferredId) {
@@ -650,18 +650,20 @@
     if (!projectId) return;
     activeProjectId = projectId;
     message("#dashboardMessage", "Refreshing project information…", "info");
+    const partnerReadOnly = currentUser?.role === "BRANCH_PARTNER";
+    const projectPath = "/projects/" + encodeURIComponent(projectId);
     const [projectResult, ledger, orders, labour, updates, scopeChanges, inspections, workPlan, members, financeQueue, statementResult, vendorsResult, staffDirectory] = await Promise.all([
-      api("/projects/" + encodeURIComponent(projectId)),
-      api("/projects/" + encodeURIComponent(projectId) + "/ledger"),
-      api("/projects/" + encodeURIComponent(projectId) + "/purchase-orders"),
-      api("/projects/" + encodeURIComponent(projectId) + "/labour"),
-      api("/projects/" + encodeURIComponent(projectId) + "/updates"),
-      api("/projects/" + encodeURIComponent(projectId) + "/scope-changes"),
-      api("/projects/" + encodeURIComponent(projectId) + "/inspections"),
-      api("/projects/" + encodeURIComponent(projectId) + "/work-plan"),
-      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role) ? api("/projects/" + encodeURIComponent(projectId) + "/members") : Promise.resolve({ members: [] })),
-      (["SUPER_ADMIN", "DIRECTOR", "FINANCE"].includes(currentUser?.role) ? api("/projects/" + encodeURIComponent(projectId) + "/finance-queue") : Promise.resolve({})),
-      api("/projects/" + encodeURIComponent(projectId) + "/statement"),
+      api(projectPath),
+      partnerReadOnly ? Promise.resolve({ summary: {}, entries: [], note: "Financial records are not included in the branch partner workspace." }) : api(projectPath + "/ledger"),
+      partnerReadOnly ? Promise.resolve({ purchaseOrders: [] }) : api(projectPath + "/purchase-orders"),
+      partnerReadOnly ? Promise.resolve({ labourRecords: [] }) : api(projectPath + "/labour"),
+      api(projectPath + "/updates"),
+      partnerReadOnly ? Promise.resolve({ scopeChanges: [] }) : api(projectPath + "/scope-changes"),
+      api(projectPath + "/inspections"),
+      api(projectPath + "/work-plan"),
+      (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "SITE_ENGINEER"].includes(currentUser?.role) ? api(projectPath + "/members") : Promise.resolve({ members: [] })),
+      (["SUPER_ADMIN", "DIRECTOR", "FINANCE"].includes(currentUser?.role) ? api(projectPath + "/finance-queue") : Promise.resolve({})),
+      partnerReadOnly ? Promise.resolve({ statement: null }) : api(projectPath + "/statement"),
       (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER", "PROCUREMENT"].includes(currentUser?.role) ? api("/vendors") : Promise.resolve({ vendors: [] })),
       (["SUPER_ADMIN", "DIRECTOR", "CORPORATE_OPS", "BRANCH_MANAGER"].includes(currentUser?.role) ? api("/staff") : Promise.resolve({ staff: [] }))
     ]);
@@ -1486,8 +1488,18 @@
     setText("#userName", currentUser?.name || "Customer");
     setText("#userEmail", currentUser?.email || "");
     setText("#userInitials", initials(currentUser?.name));
+    const partnerReadOnly = currentUser?.role === "BRANCH_PARTNER";
     $("#operationsOverview").hidden = currentUser?.role === "CUSTOMER";
     $("#topUpPanel").hidden = currentUser?.role !== "CUSTOMER";
+    $("#account").hidden = partnerReadOnly;
+    $(".account-actions").hidden = partnerReadOnly;
+    $("#procurement").hidden = partnerReadOnly;
+    $("#labour").hidden = partnerReadOnly;
+    $("#scopeChanges").hidden = partnerReadOnly;
+    $("#accountNavLink").hidden = partnerReadOnly;
+    $("#procurementNavLink").hidden = partnerReadOnly;
+    $("#labourNavLink").hidden = partnerReadOnly;
+    $("#documentsNavLink").hidden = false;
     const financeRole = ["SUPER_ADMIN", "DIRECTOR", "FINANCE"].includes(currentUser?.role);
     $("#financeTopUpPanel").hidden = !financeRole;
     $("#financeQueuePanel").hidden = !financeRole;

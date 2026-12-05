@@ -11,6 +11,7 @@
   let currentSiteUpdates = [];
   let branches = [];
   let branchCandidates = [];
+  let branchAttributionCandidates = { projects: [], leads: [] };
   let activeBranchId = "";
   const money = (value) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(value || 0));
   const date = (value) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(value)) : "—";
@@ -1355,6 +1356,20 @@
       container.append(card);
     });
   }
+  function refreshBranchAttributionOptions() {
+    const type = $("#branchAttributionType").value;
+    const records = type === "PROJECT" ? branchAttributionCandidates.projects : branchAttributionCandidates.leads;
+    const select = $("#branchAttributionSource"); select.replaceChildren();
+    const placeholder = document.createElement("option"); placeholder.value = "";
+    placeholder.textContent = records.length ? "Select an unallocated record" : "No unallocated " + (type === "PROJECT" ? "projects" : "enquiries");
+    select.append(placeholder);
+    records.forEach(record => {
+      const option = document.createElement("option"); option.value = record.id;
+      option.textContent = (record.code ? record.code + " · " : "") + record.name + " · " + titleCase(record.status);
+      select.append(option);
+    });
+    select.disabled = records.length === 0;
+  }
   function renderBranchAttributions(container, records) {
     container.replaceChildren();
     if (!records?.length) return empty(container, "No projects or leads have been attributed to this branch.");
@@ -1434,6 +1449,7 @@
     $("#branchMemberForm").hidden = !admin;
     $("#branchAgreementForm").hidden = !admin;
     $("#branchShareRuleForm").hidden = !admin;
+    $("#branchAttributionForm").hidden = !admin;
     const projectBranchField = $("#projectBranchField");
     projectBranchField.hidden = !(admin || currentUser?.role === "BRANCH_MANAGER");
     const inviteBranchField = $("#inviteBranchField");
@@ -1451,10 +1467,15 @@
       if (branches.length === 1) projectBranchSelect.value = branches[0].id;
     } else projectBranchSelect.required = false;
     if (admin) {
-      const candidateResult = await api("/branch-candidates");
+      const [candidateResult, attributionResult] = await Promise.all([
+        api("/branch-candidates"),
+        api("/branch-attribution-candidates")
+      ]);
       branchCandidates = candidateResult.candidates || [];
+      branchAttributionCandidates = { projects: attributionResult.projects || [], leads: attributionResult.leads || [] };
       setOptions($("#branchMemberUserId"), branchCandidates, "Select a staff member", item => item.name + " · " + titleCase(item.role));
       setOptions($("#branchPartnerUserId"), branchCandidates.filter(item => item.role === "BRANCH_PARTNER"), "Select a branch partner", item => item.name + " · " + item.email);
+      refreshBranchAttributionOptions();
     }
     await loadBranchDetail();
   }
@@ -1719,6 +1740,29 @@
   $("#branchSelect").addEventListener("change", async event => {
     activeBranchId = event.target.value;
     try { await loadBranchDetail(); } catch (error) { message("#branchMessage", error.message, "error"); }
+  });
+  $("#branchAttributionType").addEventListener("change", refreshBranchAttributionOptions);
+  $("#branchAttributionForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!activeBranchId) return message("#branchAttributionMessage", "Select a branch first.", "error");
+    const type = $("#branchAttributionType").value;
+    const sourceId = $("#branchAttributionSource").value;
+    if (!sourceId) return message("#branchAttributionMessage", "Select an unallocated record.", "error");
+    const button = event.currentTarget.querySelector('button[type="submit"]'); button.disabled = true;
+    try {
+      const endpoint = type === "PROJECT" ? "/projects/" : "/leads/";
+      const result = await api(endpoint + encodeURIComponent(sourceId) + "/branch-attribution", {
+        method: "POST",
+        body: JSON.stringify({ branchId: activeBranchId, notes: $("#branchAttributionNotes").value.trim() || undefined })
+      });
+      message("#branchAttributionMessage", result.message || "Record attributed to branch.", "info");
+      $("#branchAttributionNotes").value = "";
+      const refreshed = await api("/branch-attribution-candidates");
+      branchAttributionCandidates = { projects: refreshed.projects || [], leads: refreshed.leads || [] };
+      refreshBranchAttributionOptions();
+      await loadBranchDetail();
+    } catch (error) { message("#branchAttributionMessage", error.message, "error"); }
+    finally { button.disabled = false; }
   });
   $("#branchCreateForm").addEventListener("submit", async event => {
     event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement);

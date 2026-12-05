@@ -28,10 +28,8 @@ export function assertDocumentSignature(contentType: string, prefix: Uint8Array)
 }
 
 async function writeChunk(socket: import("node:net").Socket, chunk: Buffer): Promise<void> {
-  if (socket.write(chunk)) return;
   await new Promise<void>((resolve, reject) => {
-    socket.once("drain", resolve);
-    socket.once("error", reject);
+    socket.write(chunk, error => error ? reject(error) : resolve());
   });
 }
 
@@ -103,13 +101,16 @@ export async function scanDocumentWithClamAV(
       try {
         await writeChunk(socket, Buffer.from("zINSTREAM\0", "binary"));
         for await (const value of replay()) {
-          const chunk = Buffer.from(value);
-          totalBytes += chunk.length;
-          if (totalBytes > maxBytes) throw rejectedFile("The uploaded document exceeds the permitted size.", "DOCUMENT_TOO_LARGE");
-          const length = Buffer.alloc(4);
-          length.writeUInt32BE(chunk.length, 0);
-          await writeChunk(socket, length);
-          await writeChunk(socket, chunk);
+          const valueBuffer = Buffer.from(value);
+          for (let offset = 0; offset < valueBuffer.length; offset += 64 * 1024) {
+            const chunk = valueBuffer.subarray(offset, Math.min(offset + 64 * 1024, valueBuffer.length));
+            totalBytes += chunk.length;
+            if (totalBytes > maxBytes) throw rejectedFile("The uploaded document exceeds the permitted size.", "DOCUMENT_TOO_LARGE");
+            const length = Buffer.alloc(4);
+            length.writeUInt32BE(chunk.length, 0);
+            await writeChunk(socket, length);
+            await writeChunk(socket, chunk);
+          }
         }
         await writeChunk(socket, Buffer.alloc(4));
         socket.end();

@@ -1355,18 +1355,41 @@
       container.append(card);
     });
   }
+  function renderBranchAttributions(container, records) {
+    container.replaceChildren();
+    if (!records?.length) return empty(container, "No projects or leads have been attributed to this branch.");
+    records.forEach(record => {
+      const card = window.document.createElement("article"); card.className = "branch-record";
+      const heading = window.document.createElement("b");
+      const source = record.source;
+      heading.textContent = source?.name || source?.code || (record.sourceType === "PROJECT" ? "Project record" : "Lead record");
+      const status = window.document.createElement("span"); status.className = "live-label"; status.textContent = titleCase(record.sourceType);
+      const detail = window.document.createElement("p");
+      detail.textContent = [
+        source?.code,
+        source?.interest ? titleCase(source.interest) : "",
+        source?.status ? titleCase(source.status) : "",
+        "Attributed " + date(record.createdAt),
+        record.assignedBy?.name ? "By " + record.assignedBy.name : ""
+      ].filter(Boolean).join(" · ");
+      card.append(heading, status, detail);
+      container.append(card);
+    });
+  }
   async function loadBranchDetail() {
     if (!activeBranchId) {
       empty($("#branchAgreementList"), "Select a branch.");
       empty($("#branchShareRuleList"), "Select a branch.");
+      empty($("#branchAttributionList"), "Select a branch.");
       setText("#branchSummary", "No branch selected.");
       return;
     }
-    const [detail, memberships, agreements, rules] = await Promise.all([
+    const [detail, memberships, agreements, rules, attributionResult] = await Promise.all([
       api("/branches/" + encodeURIComponent(activeBranchId)),
       api("/branches/" + encodeURIComponent(activeBranchId) + "/members"),
       api("/branches/" + encodeURIComponent(activeBranchId) + "/partner-agreements"),
-      api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules")
+      api("/branches/" + encodeURIComponent(activeBranchId) + "/share-rules"),
+      currentUser?.role === "BRANCH_PARTNER" ? Promise.resolve({ attributions: [] }) : api("/branches/" + encodeURIComponent(activeBranchId) + "/attributions")
     ]);
     const b = detail.branch;
     setText("#branchSummary", [b.name, b.locality, b.city + ", " + b.state, b.contactName, b.contactPhone, b.contactEmail, (b.serviceTerritories || []).join(", "), b._count.projects + " projects", b._count.memberships + " memberships"].filter(Boolean).join(" · "));
@@ -1391,6 +1414,7 @@
       }
       memberContainer.append(card);
     });
+    renderBranchAttributions($("#branchAttributionList"), attributionResult.attributions);
     renderBranchRecords($("#branchAgreementList"), agreements.agreements, "agreement");
     renderBranchRecords($("#branchShareRuleList"), rules.rules, "rule");
   }

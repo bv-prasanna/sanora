@@ -6,7 +6,7 @@
 - A branch is a first-class operating unit with a unique code, location and active/inactive lifecycle.
 - Branch membership is explicit and revocable. Branch Manager and Branch Partner roles do not imply access to every branch.
 - Branch Managers can access and manage projects and leads assigned to their active branch memberships, invite customers into an assigned branch, and view only branch-assigned customers and staff.
-- Branch Partners receive read-only project and lead visibility only when they have both an active branch membership and an approved, currently effective agreement. Suspended or terminated agreements immediately remove branch access.
+- Branch Partners receive a minimised, read-only project overview only when they have both an active branch membership and an approved, currently effective agreement. They do not receive lead, customer, staff, project-member, finance or internal operational-record access. Suspended or terminated agreements immediately remove branch access.
 - Corporate Super Admin, Director and Corporate Operations roles administer branch setup and attribution.
 - No branch joining deposit, franchise deposit or refundable deposit is collected or modelled.
 - A share rule is a draft until a different Super Admin or Director approves it. Self-approval is blocked.
@@ -39,12 +39,15 @@
 | Retire share rule | POST /api/branch-share-rules/:id/retire | Super Admin or Director; creator cannot self-retire |
 | Attribute project or lead | POST /api/projects/:id/branch-attribution, POST /api/leads/:id/branch-attribution | Corporate branch administrators |
 | Read branch agreements/rules | GET /api/branches/:id/partner-agreements, GET /api/branches/:id/share-rules | Scoped branch/corporate roles |
+| Read branch attribution register | GET /api/branches/:id/attributions | Corporate branch administrators or assigned Branch Manager; partners denied |
 
 ## Security and financial controls
 - Every endpoint is authenticated; corporate mutation routes use explicit role allowlists.
 - Project and lead list queries are branch-filtered for branch roles.
 - Branch Manager project creation requires an active assigned branch; non-corporate users cannot submit an arbitrary branch ID.
-- Branch Partner project access checks both membership and agreement dates/status; partner customer-list access is denied.
+- Branch Partner project access checks both membership and agreement dates/status. Project list/detail responses use explicit field allowlists and omit estimates and commitments.
+- Branch Partner access is denied for project ledger, statements/CSV, purchase orders, labour, top-ups, scope changes, finance queue, staff, customers, project members, leads and attribution registers. Only customer-visible work plan, updates, inspections and documents are exposed.
+- Branch Manager attribution register access is restricted to their active assigned branches; other branch managers receive not-found for a different branch.
 - Branch Partner lead updates are denied; branch partner views are read-only.
 - Agreement and share-rule approvals enforce maker-checker, active branch/account checks, overlap checks and serializable transactions.
 - Membership revocation and agreement suspension/termination immediately remove branch-scoped access; share-rule retirement preserves original approval metadata.
@@ -58,7 +61,7 @@
 2. Separate property and construction referral programmes, eligibility, clawbacks and settlement.
 3. Branch share payout, monthly reconciliation, period lock and settlement evidence.
 4. Controlled reassignment with dual approval and attribution history.
-5. Branch-specific dashboards, export reports, lead attribution UI and complete operational reporting.
+5. Branch-specific dashboards and export reports, lead attribution creation UI and complete operational reporting. A read-only project/lead attribution register is available to corporate branch administrators and the assigned Branch Manager.
 6. True concurrent race tests for serializable approvals, exhaustive role matrix and browser E2E.
 7. Legal/accounting review of each partner agreement and share basis before any payout.
 

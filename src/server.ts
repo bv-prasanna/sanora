@@ -925,8 +925,11 @@ app.get("/api/customers", authenticate, allow(...customerAdminRoles), asyncRoute
   let customerIds: string[] | undefined;
   if (req.user!.role === UserRole.BRANCH_MANAGER) {
     const branchIds = await userBranchIds(req.user!);
-    const branchProjects = await prisma.project.findMany({ where: { branchId: { in: branchIds } }, select: { customerId: true }, distinct: ["customerId"] });
-    customerIds = branchProjects.map(project => project.customerId);
+    const [branchProjects, branchInvitations] = await Promise.all([
+      prisma.project.findMany({ where: { branchId: { in: branchIds } }, select: { customerId: true }, distinct: ["customerId"] }),
+      prisma.customerInvitation.findMany({ where: { branchId: { in: branchIds }, user: { active: true, role: UserRole.CUSTOMER } }, select: { userId: true } })
+    ]);
+    customerIds = [...new Set([...branchProjects.map(project => project.customerId), ...branchInvitations.map(invitation => invitation.userId)])];
   }
   const customers = await prisma.user.findMany({
     where: { active: true, role: UserRole.CUSTOMER, ...(customerIds ? { id: { in: customerIds } } : {}) },
@@ -939,8 +942,19 @@ app.post("/api/customer-invitations", authenticate, allow(...customerAdminRoles)
   const body = z.object({
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().email().max(254),
-    phone: z.string().trim().max(24).optional()
+    phone: z.string().trim().max(24).optional(),
+    branchId: z.string().uuid().optional()
   }).parse(req.body);
+  let invitationBranchId = body.branchId;
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const assignedBranches = await userBranchIds(req.user!);
+    if (!invitationBranchId && assignedBranches.length === 1) invitationBranchId = assignedBranches[0];
+    if (!invitationBranchId || !assignedBranches.includes(invitationBranchId)) return res.status(403).json({ error: { code: "BRANCH_SCOPE_REQUIRED", message: "Select a branch assigned to your account for this invitation." } });
+  } else if (invitationBranchId) {
+    if (!branchAdminRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "BRANCH_ASSIGNMENT_RESTRICTED", message: "Only corporate branch administrators can assign an invitation to a branch." } });
+    const activeBranch = await prisma.branch.findFirst({ where: { id: invitationBranchId, status: BranchStatus.ACTIVE }, select: { id: true } });
+    if (!activeBranch) return res.status(400).json({ error: { code: "ACTIVE_BRANCH_REQUIRED", message: "Select an active branch." } });
+  }
   const email = body.email.toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing && (existing.active || existing.role !== UserRole.CUSTOMER)) return res.status(409).json({ error: { code: "CUSTOMER_EMAIL_ALREADY_REGISTERED", message: "This email already belongs to an active account." } });
@@ -953,9 +967,9 @@ app.post("/api/customer-invitations", authenticate, allow(...customerAdminRoles)
       : await tx.user.create({ data: { name: body.name, email, phone: body.phone, passwordHash, role: UserRole.CUSTOMER, active: false } });
     if (existing) await tx.customerInvitation.updateMany({ where: { userId: customer.id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     const created = await tx.customerInvitation.create({
-      data: { userId: customer.id, invitedById: req.user!.id, email, tokenHash, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
+      data: { userId: customer.id, invitedById: req.user!.id, email, branchId: invitationBranchId, tokenHash, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }
     });
-    await audit(tx, req.user!.id, "CUSTOMER_INVITATION_CREATED", "CustomerInvitation", created.id, { email, userId: customer.id, expiresAt: created.expiresAt.toISOString() });
+    await audit(tx, req.user!.id, "CUSTOMER_INVITATION_CREATED", "CustomerInvitation", created.id, { email, userId: customer.id, branchId: invitationBranchId, expiresAt: created.expiresAt.toISOString() });
     return { id: created.id, email: customer.email, name: customer.name, expiresAt: created.expiresAt };
   });
   const base = (process.env.PUBLIC_APP_URL || "").replace(/\/+$/, "");

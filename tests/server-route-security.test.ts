@@ -91,5 +91,6 @@ test("authenticated sessions require a live database record and support logout r
   assert.ok(source.includes("revokedAt: null, expiresAt: { gt: new Date() }"));
   assert.ok(source.includes("jwtid: sessionId"));
   assert.ok(source.includes('app.post("/api/auth/logout", authenticate'));
+  assert.ok(source.includes('app.post("/api/auth/logout-all", authenticate'));
   assert.ok(source.includes("prisma.authSession.updateMany"));
 });

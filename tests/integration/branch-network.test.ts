@@ -125,9 +125,9 @@ test("branch assignments isolate projects and partner access requires approved a
       request("/api/branch-share-rules/" + propertyRuleA.id + "/approve", directorToken, {}),
       request("/api/branch-share-rules/" + propertyRuleB.id + "/approve", directorToken, {})
     ]);
-    const concurrentStatuses = concurrentApprovals.map(response => response.status).sort((a, b) => a - b);
-    assert.deepEqual(concurrentStatuses, [200, 409]);
-    const propertyWinner = concurrentStatuses[0] === 200 ? propertyRuleA : propertyRuleB;
+    const approvalStatuses = concurrentApprovals.map(response => response.status);
+    assert.deepEqual([...approvalStatuses].sort((a, b) => a - b), [200, 409]);
+    const propertyWinner = approvalStatuses[0] === 200 ? propertyRuleA : propertyRuleB;
     const visibleRules = await request("/api/branches/" + branch.id + "/share-rules", managerToken);
     assert.equal((await visibleRules.json() as { rules: unknown[] }).rules.length, 2);
     assert.equal((await request("/api/branch-share-rules/" + rule.id + "/retire", directorToken, { reason: "Updated commercial arrangement" })).status, 200);

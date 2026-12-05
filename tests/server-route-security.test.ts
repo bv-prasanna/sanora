@@ -63,3 +63,11 @@ test("API security middleware emits correlation IDs and login has a dedicated li
   assert.match(source, /app\.post\("\/api\/auth\/login", loginLimiter,/);
   assert.match(source, /code: "UNAUTHORIZED"/);
 });
+
+
+test("trusted proxy hop count is explicitly configurable and validated", async () => {
+  const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
+  assert.match(source, /TRUST_PROXY_HOPS/);
+  assert.match(source, /Number\.isInteger\(trustProxyHops\)/);
+  assert.match(source, /app\.set\("trust proxy", trustProxyHops\)/);
+});

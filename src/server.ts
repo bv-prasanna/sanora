@@ -2116,7 +2116,8 @@ app.post("/api/documents/:id/customer-visibility", authenticate, allow(UserRole.
 }));
 
 
-const planningRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER, UserRole.SITE_ENGINEER];
+const planningRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.SITE_ENGINEER];
+const projectMemberReadRoles: UserRole[] = [...planningRoles, UserRole.BRANCH_PARTNER];
 const milestoneCreateSchema = z.object({
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().max(1200).optional(),
@@ -2152,10 +2153,19 @@ async function validateTaskAssignee(projectId: string, userId: string) {
   return membership ? assignee : null;
 }
 
-const projectManagerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER, UserRole.BRANCH_PARTNER];
-app.get("/api/staff", authenticate, allow(...projectManagerRoles), asyncRoute(async (_req, res) => {
+const projectManagerRoles: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.CORPORATE_OPS, UserRole.BRANCH_MANAGER];
+app.get("/api/staff", authenticate, allow(...projectManagerRoles), asyncRoute(async (req, res) => {
+  let branchUserIds: string[] | undefined;
+  if (req.user!.role === UserRole.BRANCH_MANAGER) {
+    const branchIds = await userBranchIds(req.user!);
+    const memberships = await prisma.branchMembership.findMany({
+      where: { branchId: { in: branchIds }, status: BranchMembershipStatus.ACTIVE, user: { active: true, role: { not: UserRole.CUSTOMER } } },
+      select: { userId: true }
+    });
+    branchUserIds = [...new Set(memberships.map(item => item.userId))];
+  }
   const staff = await prisma.user.findMany({
-    where: { active: true, role: { not: UserRole.CUSTOMER } },
+    where: { active: true, role: { not: UserRole.CUSTOMER }, ...(branchUserIds ? { id: { in: branchUserIds } } : {}) },
     select: { id: true, name: true, role: true },
     orderBy: { name: "asc" }, take: 500
   });
@@ -2165,7 +2175,7 @@ app.get("/api/staff", authenticate, allow(...projectManagerRoles), asyncRoute(as
 app.get("/api/projects/:id/members", authenticate, asyncRoute(async (req, res) => {
   const projectId = routeParam(req, "id");
   if (!(await projectAccess(req.user!, projectId))) return res.status(404).json({ error: { code: "PROJECT_NOT_FOUND", message: "Project was not found." } });
-  if (!planningRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "STAFF_DIRECTORY_RESTRICTED", message: "Only assigned project staff can view the project assignment list." } });
+  if (!projectMemberReadRoles.includes(req.user!.role)) return res.status(403).json({ error: { code: "STAFF_DIRECTORY_RESTRICTED", message: "Only assigned project staff can view the project assignment list." } });
   const [project, memberships] = await Promise.all([
     prisma.project.findUnique({ where: { id: projectId }, include: { createdBy: { select: { id: true, name: true, role: true, active: true } } } }),
     prisma.projectMember.findMany({ where: { projectId, user: { active: true, role: { not: UserRole.CUSTOMER } } }, include: { user: { select: { id: true, name: true, role: true } } } })

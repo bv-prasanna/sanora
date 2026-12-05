@@ -184,6 +184,7 @@ model Branch {
   attributions BranchAttribution[]
   projects    Project[]
   leads       Lead[]
+  customerInvitations CustomerInvitation[]
   @@index([status, city])
 }
 
@@ -754,12 +755,15 @@ model CustomerInvitation {
   email       String
   tokenHash   String   @unique
   expiresAt   DateTime
+  branchId    String?
   acceptedAt  DateTime?
   revokedAt   DateTime?
   createdAt   DateTime @default(now())
   user        User     @relation("InvitationUser", fields: [userId], references: [id], onDelete: Cascade)
   invitedBy   User     @relation("InvitationInviter", fields: [invitedById], references: [id])
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   @@index([userId, expiresAt])
+  @@index([branchId, acceptedAt])
   @@index([invitedById, createdAt])
 }
 

@@ -433,7 +433,7 @@ app.post("/api/branches/:id/share-rules", authenticate, allow(...branchAdminRole
   }).parse(req.body);
   const branchRecord = await prisma.branch.findFirst({ where: { id: branchId, status: BranchStatus.ACTIVE, startDate: { lte: new Date() }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] } });
   if (!branchRecord) return res.status(404).json({ error: { code: "BRANCH_NOT_FOUND", message: "Active branch was not found." } });
-  let rule;
+  let rule: Awaited<ReturnType<typeof prisma.branchShareRule.create>>;
   try {
     rule = await prisma.$transaction(async tx => {
       const latest = await tx.branchShareRule.aggregate({ where: { branchId, businessType: body.businessType }, _max: { version: true } });

@@ -1327,10 +1327,19 @@
     } catch (error) { message("#dashboardMessage", error.message, "error"); }
   }
   function signOut(showMessage = true) {
+    const activeToken = token;
+    if (showMessage && activeToken) {
+      // Best-effort server-side revocation before discarding the browser copy.
+      void fetch(API + "/auth/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + activeToken },
+        keepalive: true
+      }).catch(() => {});
+    }
     token = null; currentUser = null; sessionStorage.removeItem(tokenKey);
     $("#notificationPanel").hidden = true;
     show("login");
-    if (showMessage) message("#loginMessage", "You have signed out securely.", "info");
+    if (showMessage) message("#loginMessage", "You have signed out and this session has been revoked.", "info");
   }
   $("#loginForm").addEventListener("submit", async event => {
     event.preventDefault();

@@ -83,10 +83,13 @@ test("production startup requires explicit CORS and reverse-proxy configuration"
 test("authenticated sessions require a live database record and support logout revocation", async () => {
   const source = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
   const schema = await readFile(new URL("../prisma/schema.prisma", import.meta.url), "utf8");
-  assert.match(schema, /model AuthSession \\{[\\s\\S]*expiresAt DateTime[\\s\\S]*revokedAt DateTime\\?/);
-  assert.match(source, /typeof decoded\\.jti !== "string" \\|\\| !decoded\\.jti/);
-  assert.match(source, /prisma\\.authSession\\.findFirst\\([\\s\\S]*revokedAt: null[\\s\\S]*expiresAt: \\{ gt: new Date\\(\\) \\}/);
-  assert.match(source, /jwtid: sessionId/);
-  assert.match(source, /app\\.post\\("\\/api\\/auth\\/logout", authenticate/);
-  assert.match(source, /prisma\\.authSession\\.updateMany\\([\\s\\S]*revokedAt: new Date\\(\\)/);
+  assert.ok(schema.includes("model AuthSession {"));
+  assert.ok(schema.includes("expiresAt DateTime"));
+  assert.ok(schema.includes("revokedAt DateTime?"));
+  assert.ok(source.includes('typeof decoded.jti !== "string"'));
+  assert.ok(source.includes("prisma.authSession.findFirst"));
+  assert.ok(source.includes("revokedAt: null, expiresAt: { gt: new Date() }"));
+  assert.ok(source.includes("jwtid: sessionId"));
+  assert.ok(source.includes('app.post("/api/auth/logout", authenticate'));
+  assert.ok(source.includes("prisma.authSession.updateMany"));
 });

@@ -460,6 +460,52 @@ test("database-backed API covers login, project access and scope-change consent/
     const postedCountAfterReceipts = await prisma.ledgerEntry.count({ where: { projectId, status: "POSTED" } });
     assert.equal(postedCountAfterReceipts, 2, "material receipts must not post expenses without invoice/finance verification");
 
+    const receiptRaceOrderResponse = await request("/api/projects/" + projectId + "/purchase-orders", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token },
+      body: JSON.stringify({
+        vendorId, notes: "Concurrent material receipt integration test",
+        lines: [{ description: "Cement", quantity: 10, unit: "bag", unitRate: 400 }]
+      })
+    });
+    assert.equal(receiptRaceOrderResponse.status, 201);
+    const receiptRaceOrder = await receiptRaceOrderResponse.json() as {
+      purchaseOrder: { id: string; lines: Array<{ id: string }> }
+    };
+    const receiptRaceOrderId = receiptRaceOrder.purchaseOrder.id;
+    const receiptRaceLineId = receiptRaceOrder.purchaseOrder.lines[0]!.id;
+    const receiptRaceSubmit = await request("/api/purchase-orders/" + receiptRaceOrderId + "/submit", {
+      method: "POST", headers: { Authorization: "Bearer " + staffSession.token }
+    });
+    assert.equal(receiptRaceSubmit.status, 200);
+    const receiptRaceApproval = await request("/api/purchase-orders/" + receiptRaceOrderId + "/approve", {
+      method: "POST", headers: { Authorization: "Bearer " + financeCheckerSession.token }
+    });
+    assert.equal(receiptRaceApproval.status, 200);
+    const concurrentReceipts = await Promise.all([
+      request("/api/purchase-orders/" + receiptRaceOrderId + "/receipts", {
+        method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+        body: JSON.stringify({ receiptNumber: "GRN-RACE-A-" + suffix, lines: [{ lineId: receiptRaceLineId, receivedQty: 7 }] })
+      }),
+      request("/api/purchase-orders/" + receiptRaceOrderId + "/receipts", {
+        method: "POST", headers: { Authorization: "Bearer " + staffSession.token },
+        body: JSON.stringify({ receiptNumber: "GRN-RACE-B-" + suffix, lines: [{ lineId: receiptRaceLineId, receivedQty: 7 }] })
+      })
+    ]);
+    assert.deepEqual(concurrentReceipts.map(response => response.status).sort(), [201, 409]);
+    const rejectedReceipt = concurrentReceipts.find(response => response.status === 409)!;
+    assert.equal((await rejectedReceipt.json() as { error: { code: string } }).error.code, "RECEIPT_QUANTITY_CONFLICT");
+    const raceReceivedLine = await prisma.purchaseOrderLine.findUniqueOrThrow({ where: { id: receiptRaceLineId } });
+    assert.equal(Number(raceReceivedLine.receivedQty), 7);
+    const raceReceipts = await prisma.materialReceipt.findMany({
+      where: { purchaseOrderId: receiptRaceOrderId }, select: { id: true }
+    });
+    assert.equal(raceReceipts.length, 1);
+    const receiptRaceAuditCount = await prisma.auditLog.count({
+      where: { entityType: "MaterialReceipt", entityId: raceReceipts[0]!.id, action: "MATERIAL_RECEIPT_RECORDED" }
+    });
+    assert.equal(receiptRaceAuditCount, 1);
+
     const labourSubmission = await request("/api/projects/" + projectId + "/labour", {
       method: "POST",
       headers: { Authorization: "Bearer " + staffSession.token },
@@ -519,6 +565,54 @@ test("database-backed API covers login, project access and scope-change consent/
     assert.equal(Number(customerFinalLedgerData.summary.fundsReceived), 5000);
     assert.equal(Number(customerFinalLedgerData.summary.actualExpenses), 2750);
     assert.equal(Number(customerFinalLedgerData.summary.availableFunds), 2250);
+
+    const financeRaceExpenseResponse = await request("/api/projects/" + projectId + "/ledger", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + staffSession.token, "Idempotency-Key": "expense-race-" + suffix },
+      body: JSON.stringify({
+        type: "MATERIAL_EXPENSE", amount: 321,
+        description: "Concurrent Finance approval integration check",
+        reference: "INV-RACE-" + suffix
+      })
+    });
+    assert.equal(financeRaceExpenseResponse.status, 201);
+    const financeRaceExpense = await financeRaceExpenseResponse.json() as { entry: { id: string; status: string } };
+    assert.equal(financeRaceExpense.entry.status, "PENDING");
+    const concurrentExpenseApprovals = await Promise.all([
+      request("/api/ledger/" + financeRaceExpense.entry.id + "/approve", {
+        method: "POST", headers: { Authorization: "Bearer " + financeMakerSession.token }
+      }),
+      request("/api/ledger/" + financeRaceExpense.entry.id + "/approve", {
+        method: "POST", headers: { Authorization: "Bearer " + directorSession.token }
+      })
+    ]);
+    assert.deepEqual(concurrentExpenseApprovals.map(response => response.status).sort(), [200, 409]);
+    const rejectedExpenseApproval = concurrentExpenseApprovals.find(response => response.status === 409)!;
+    assert.equal((await rejectedExpenseApproval.json() as { error: { code: string } }).error.code, "LEDGER_ALREADY_REVIEWED");
+    const approvedRaceExpense = await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: financeRaceExpense.entry.id } });
+    assert.equal(approvedRaceExpense.status, "APPROVED");
+    assert.ok([financeMakerId, directorId].includes(approvedRaceExpense.approvedById!));
+    const postingSession = approvedRaceExpense.approvedById === financeMakerId ? directorSession : financeMakerSession;
+    const concurrentExpensePostings = await Promise.all([
+      request("/api/ledger/" + financeRaceExpense.entry.id + "/post", {
+        method: "POST", headers: { Authorization: "Bearer " + postingSession.token }
+      }),
+      request("/api/ledger/" + financeRaceExpense.entry.id + "/post", {
+        method: "POST", headers: { Authorization: "Bearer " + postingSession.token }
+      })
+    ]);
+    assert.deepEqual(concurrentExpensePostings.map(response => response.status).sort(), [200, 409]);
+    const rejectedExpensePosting = concurrentExpensePostings.find(response => response.status === 409)!;
+    assert.equal((await rejectedExpensePosting.json() as { error: { code: string } }).error.code, "LEDGER_ALREADY_POSTED");
+    const postedRaceExpense = await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: financeRaceExpense.entry.id } });
+    assert.equal(postedRaceExpense.status, "POSTED");
+    assert.equal(postedRaceExpense.approvedById, approvedRaceExpense.approvedById);
+    assert.equal(await prisma.auditLog.count({
+      where: { entityType: "LedgerEntry", entityId: financeRaceExpense.entry.id, action: "LEDGER_ENTRY_APPROVED" }
+    }), 1);
+    assert.equal(await prisma.auditLog.count({
+      where: { entityType: "LedgerEntry", entityId: financeRaceExpense.entry.id, action: "LEDGER_ENTRY_POSTED" }
+    }), 1);
 
     const customerInspectionCreate = await request("/api/projects/" + projectId + "/inspections", {
       method: "POST",

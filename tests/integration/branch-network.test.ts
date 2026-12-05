@@ -63,7 +63,22 @@ test("branch assignments isolate projects and partner access requires approved a
     assert.equal((await request("/api/projects/" + project.id, managerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id, partnerToken)).status, 200);
     assert.equal((await request("/api/projects/" + project.id, otherToken)).status, 404);
-    const managerCreatedProjectResponse = await request("/api/projects", managerToken, { name: "Manager-created branch project", customerId: customer!.id });
+    const invitedEmail = "branch-invited-" + suffix + "@sanora.test";
+    const invitationResponse = await request("/api/customer-invitations", managerToken, { name: "Branch invited customer", email: invitedEmail });
+    assert.equal(invitationResponse.status, 201);
+    const invitation = await invitationResponse.json() as { invitation: { id: string }; invitationUrl: string };
+    const storedInvitation = await prisma.customerInvitation.findUniqueOrThrow({ where: { id: invitation.invitation.id } });
+    assert.equal(storedInvitation.branchId, branch.id);
+    const activationToken = new URL(invitation.invitationUrl, "https://sanora.test").searchParams.get("token");
+    assert.ok(activationToken);
+    const activationResponse = await request("/api/public/customer-invitations/accept", undefined, { token: activationToken, password });
+    assert.equal(activationResponse.status, 200);
+    const invitedCustomer = await prisma.user.findUniqueOrThrow({ where: { email: invitedEmail } });
+    ids.push(invitedCustomer.id);
+    const managerCustomerList = await request("/api/customers", managerToken);
+    assert.ok((await managerCustomerList.json() as { customers: Array<{ id: string }> }).customers.some(item => item.id === invitedCustomer.id));
+
+    const managerCreatedProjectResponse = await request("/api/projects", managerToken, { name: "Manager-created branch project", customerId: invitedCustomer.id });
     assert.equal(managerCreatedProjectResponse.status, 201);
     const managerCreatedProject = (await managerCreatedProjectResponse.json() as { project: { id: string; branchId: string } }).project;
     projectIds.push(managerCreatedProject.id);

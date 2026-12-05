@@ -49,8 +49,8 @@
 2. Separate property and construction referral programmes, eligibility, clawbacks and settlement.
 3. Branch share payout, monthly reconciliation, period lock and settlement evidence.
 4. Controlled reassignment with dual approval and attribution history.
-5. Branch-specific dashboards, export reports and complete portal UI.
-6. Concurrency/serializable approval tests, exhaustive role matrix and browser E2E.
+5. Branch-specific dashboards, export reports, lead attribution UI and complete operational reporting.
+6. Concurrency/serializable approval tests, exhaustive role matrix, agreement suspension/termination UI and browser E2E.
 7. Legal/accounting review of each partner agreement and share basis before any payout.
 
 Do not calculate or pay branch shares from this setup alone. Approved share rules are configuration only until accrual, reconciliation and settlement are implemented and signed off.

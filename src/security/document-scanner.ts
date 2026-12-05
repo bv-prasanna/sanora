@@ -28,7 +28,6 @@ export function assertDocumentSignature(contentType: string, prefix: Uint8Array)
 }
 
 async function writeChunk(socket: import("node:net").Socket, chunk: Buffer): Promise<void> {
-  if (socket.destroyed) throw serviceUnavailable("The malware scanner connection was interrupted.", "MALWARE_SCANNER_UNAVAILABLE");
   if (socket.write(chunk)) return;
   await new Promise<void>((resolve, reject) => {
     socket.once("drain", resolve);
@@ -50,7 +49,6 @@ export async function scanDocumentWithClamAV(
   const iterator = source[Symbol.asyncIterator]();
   const prefixChunks: Buffer[] = [];
   let prefixLength = 0;
-  let firstRemainder = Buffer.alloc(0);
   while (prefixLength < 16) {
     const next = await iterator.next();
     if (next.done) break;
@@ -60,10 +58,9 @@ export async function scanDocumentWithClamAV(
   }
   const first = Buffer.concat(prefixChunks);
   assertDocumentSignature(contentType, first.subarray(0, 16));
-  firstRemainder = first;
 
   async function* replay(): AsyncGenerator<Uint8Array> {
-    if (firstRemainder.length) yield firstRemainder;
+    yield first;
     while (true) {
       const next = await iterator.next();
       if (next.done) break;

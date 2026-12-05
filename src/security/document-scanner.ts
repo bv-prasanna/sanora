@@ -86,7 +86,7 @@ export async function scanDocumentWithClamAV(
       if (settled) return;
       if (/FOUND\b/.test(response)) {
         fail(Object.assign(new Error("The uploaded document was identified as malicious and has been quarantined."), { status: 422, code: "MALWARE_DETECTED" }));
-      } else if (/stream:\s*OK/i.test(response)) {
+      } else if (/stream:\s*OK|^OK$/i.test(response)) {
         settled = true;
         socket.destroy();
         resolve();
